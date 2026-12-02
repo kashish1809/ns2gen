@@ -13,7 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
-from ns2gen.model import Scene, Node, Link, Flow, Movement, Settings, RADIO_80211B  # noqa: E402
+from ns2gen.model import Agent, App, Scene, Node, Link, Flow, Movement, Settings, RADIO_80211B  # noqa: E402
 from ns2gen.tclgen import generate, validate, g  # noqa: E402
 
 OUT = os.path.join(HERE, "golden")
@@ -150,6 +150,55 @@ def err_apps():
     return sc
 
 
+def wired_agents():
+    sc = Scene()
+    sc.settings = Settings(stop_time=10, run_nam=False)
+    sc.nodes = [Node(0, 100, 300), Node(1, 300, 300), Node(2, 500, 300)]
+    sc.links = [Link(0, 1, "2Mb", "10ms"), Link(1, 2, "1Mb", "20ms", "CBQ", queue_limit=20)]
+    sc.flows = [Flow(0, 1, "UDP", app="CBR", start=1, stop=2)]
+    sc.agents = [
+        Agent(0, 0, "TCP/Sack1", peer=1, packet_size=1460, window=30, max_cwnd=20, window_init=2,
+              tcp_tick=0.02, max_burst=4),
+        Agent(1, 2, "TCPSink/Sack1"), Agent(2, 0, "UDP", peer=3, packet_size=2000), Agent(3, 2, "Null"),
+        Agent(4, 2, "Ping", peer=5), Agent(5, 0, "Ping"), Agent(6, 1, "TCP/Vegas", peer=8),
+        Agent(8, 0, "TCPSink"), Agent(9, 1, "Null"),
+    ]
+    sc.apps = [App(0, "FTP", 1, 9), App(2, "CBR", 1, 8, packet_size=500, interval=0.01, random=True),
+               App(2, "Pareto", 2, 8, rate="64k", shape=1.4), App(4, "Ping", 1, 9, interval=1.5),
+               App(4, "Ping", 2.25, 3), App(6, "Exponential", 1, 9, packet_size=210, rate="100k")]
+    return sc
+
+
+def wireless_agents():
+    sc = wireless_apps()
+    sc.flows = []
+    sc.agents = [Agent(0, 0, "Ping", peer=1), Agent(1, 2, "Ping"), Agent(2, 1, "TCP", peer=3), Agent(3, 2, "TCPSink")]
+    sc.apps = [App(0, "Ping", 1, 9, interval=2), App(2, "FTP", 2, 8)]
+    return sc
+
+
+def err_agents():
+    sc = Scene()
+    sc.nodes = [Node(0, 1, 1), Node(1, 2, 2)]
+    sc.links = [Link(0, 1)]
+    sc.agents = [Agent(0, 0, "TCP", peer=1), Agent(1, 1, "Null", peer=0), Agent(2, 9, "Foo", window=0, max_cwnd=0,
+                 window_init=0, max_burst=0, packet_size=0, tcp_tick=0), Agent(3, 1, "UDP", peer=77),
+                 Agent(4, 0, "Ping", peer=5), Agent(5, 0, "Ping"), Agent(6, 1, "Ping", peer=5), Agent(6, 0, "UDP"),
+                 Agent(-1, 0, "Null")]
+    sc.apps = [App(50), App(1, "FTP"), App(3, "FTP", start=-1, stop=-2), App(6, "CBR", 1, 99, rate="x", packet_size=0, interval=0),
+               App(3, "Pareto", burst_time=0, shape=1), App(4, "Ping", interval=-1), App(3, "Exponential", idle_time=0)]
+    return sc
+
+
+def err_agent_paths():
+    sc = Scene()
+    sc.nodes = [Node(0, 0, 0), Node(1, 100, 0)]
+    sc.links = [Link(0, 1, duplex=False)]
+    sc.agents = [Agent(0, 0, "TCP", peer=1), Agent(1, 1, "TCPSink"), Agent(2, 1, "UDP", peer=3), Agent(3, 0, "Null"),
+                 Agent(4, 0, "UDP", peer=5), Agent(5, 1, "Null"), Agent(6, 0, "Ping", peer=7), Agent(7, 1, "Ping")]
+    return sc
+
+
 def err_line_breaks():
     sc = Scene()
     sc.nodes = [Node(0, 1, 1, "a\nputs hi"), Node(1, 2, 2, "b\\"), Node(2, 3, 3, "c\r")]
@@ -237,6 +286,8 @@ SCENES = {
     "wireless_basic": wireless_basic, "wireless_all": wireless_all,
     "wired_apps": wired_apps, "wireless_apps": wireless_apps, "err_apps": err_apps,
     "wireless_radio": wireless_radio, "err_radio": err_radio, "err_line_breaks": err_line_breaks,
+    "wired_agents": wired_agents, "wireless_agents": wireless_agents, "err_agents": err_agents,
+    "err_agent_paths": err_agent_paths,
     "err_wired_many": err_wired_many, "err_flows_many": err_flows_many,
     "err_wireless_many": err_wireless_many, "err_wireless_size": err_wireless_size,
     "err_unreachable": err_unreachable, "err_simplex": err_simplex,

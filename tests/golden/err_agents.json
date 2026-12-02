@@ -1,0 +1,256 @@
+{
+  "format": 1,
+  "settings": {
+    "mode": "wired",
+    "stop_time": 5.0,
+    "trace_file": "out.tr",
+    "nam_file": "out.nam",
+    "run_nam": true,
+    "width": 800.0,
+    "height": 600.0,
+    "routing": "AODV",
+    "mac": "Mac/802_11",
+    "prop": "Propagation/TwoRayGround",
+    "ifq": "Queue/DropTail/PriQueue",
+    "ifq_len": 50,
+    "antenna": "Antenna/OmniAntenna",
+    "phy": "Phy/WirelessPhy",
+    "channel": "Channel/WirelessChannel",
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
+  },
+  "nodes": [
+    {
+      "id": 0,
+      "x": 1,
+      "y": 1,
+      "label": ""
+    },
+    {
+      "id": 1,
+      "x": 2,
+      "y": 2,
+      "label": ""
+    }
+  ],
+  "links": [
+    {
+      "a": 0,
+      "b": 1,
+      "bandwidth": "1Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": true,
+      "queue_limit": null
+    }
+  ],
+  "flows": [],
+  "movements": [],
+  "agents": [
+    {
+      "id": 0,
+      "node": 0,
+      "type": "TCP",
+      "peer": 1,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 1,
+      "node": 1,
+      "type": "Null",
+      "peer": 0,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 2,
+      "node": 9,
+      "type": "Foo",
+      "peer": null,
+      "packet_size": 0,
+      "window": 0,
+      "max_cwnd": 0,
+      "window_init": 0,
+      "tcp_tick": 0,
+      "max_burst": 0
+    },
+    {
+      "id": 3,
+      "node": 1,
+      "type": "UDP",
+      "peer": 77,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 4,
+      "node": 0,
+      "type": "Ping",
+      "peer": 5,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 5,
+      "node": 0,
+      "type": "Ping",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 6,
+      "node": 1,
+      "type": "Ping",
+      "peer": 5,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 6,
+      "node": 0,
+      "type": "UDP",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": -1,
+      "node": 0,
+      "type": "Null",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    }
+  ],
+  "apps": [
+    {
+      "agent": 50,
+      "type": "FTP",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 1,
+      "type": "FTP",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 3,
+      "type": "FTP",
+      "start": -1,
+      "stop": -2,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 6,
+      "type": "CBR",
+      "start": 1,
+      "stop": 99,
+      "packet_size": 0,
+      "rate": "x",
+      "interval": 0,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 3,
+      "type": "Pareto",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0,
+      "idle_time": 0.5,
+      "shape": 1
+    },
+    {
+      "agent": 4,
+      "type": "Ping",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": -1,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 3,
+      "type": "Exponential",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0,
+      "shape": 1.5
+    }
+  ]
+}

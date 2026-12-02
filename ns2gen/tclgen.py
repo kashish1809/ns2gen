@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from typing import Dict, List
 
 from .model import (
-    Scene, QUEUE_TYPES, TCP_VARIANTS, UDP_APPS, ROUTING, MAC_TYPES, PROP_MODELS,
+    Scene, QUEUE_TYPES, TCP_VARIANTS, UDP_APPS, AGENT_TYPES, agent_apps, agent_peers, ROUTING, MAC_TYPES, PROP_MODELS,
     IFQ_TYPES, ANTENNAS, PHY_TYPES, CHANNELS, LL_TYPES, RADIO_PARAMS, RADIO_RATES,
 )
 
@@ -146,6 +146,8 @@ def validate(scene: Scene) -> List[str]:
         if f.stop > s.stop_time:
             errs.append(f"{tag}: stops after simulation end ({g(s.stop_time)}s).")
 
+    _validate_agents(scene, idset, errs)
+
     if s.mode == "wired" and not errs:
         # directed graph: a simplex link only carries traffic a -> b
         adj: Dict[int, set] = defaultdict(set)
@@ -162,6 +164,14 @@ def validate(scene: Scene) -> List[str]:
             elif f.proto == "Ping" and not _reachable(adj, f.dst, f.src):
                 errs.append(f"Flow {f.src}->{f.dst}: Ping needs a return path for replies "
                             f"(a one-way link blocks it).")
+        for a in scene.agents:
+            if a.peer is None:
+                continue
+            b = scene.agent_by_id(a.peer)
+            if not _reachable(adj, a.node, b.node):
+                errs.append(f"Agent {a.id}: no link path to agent {b.id}.")
+            elif a.type != "UDP" and not _reachable(adj, b.node, a.node):
+                errs.append(f"Agent {a.id}: needs a return path from agent {b.id} (a one-way link blocks it).")
     return errs
 
 
@@ -176,6 +186,69 @@ def radio_errors(radio: Dict[str, str]) -> List[str]:
         elif not _NUM_RE.match(val) or float(val) <= 0:
             errs.append(f"Radio parameter {name}: '{val}' must be a positive number.")
     return errs
+
+
+def _validate_agents(scene: Scene, idset, errs: List[str]) -> None:
+    stop_time = scene.settings.stop_time
+    ids = [a.id for a in scene.agents]
+    if len(set(ids)) != len(ids):
+        errs.append("Duplicate agent ids.")
+    targets = [a.peer for a in scene.agents if a.peer is not None]
+    for a in scene.agents:
+        tag = f"Agent {a.id}"
+        if a.id < 0:
+            errs.append(f"{tag}: id must be >= 0.")
+        if a.node not in idset:
+            errs.append(f"{tag}: unknown node.")
+        if a.type not in AGENT_TYPES:
+            errs.append(f"{tag}: unknown agent type '{a.type}'.")
+        for val, name in ((a.window, "window"), (a.max_cwnd, "max cwnd"),
+                          (a.window_init, "initial window"), (a.max_burst, "max burst")):
+            if val is not None and val < 1:
+                errs.append(f"{tag}: {name} must be >= 1.")
+        if a.packet_size is not None and not (1 <= a.packet_size <= 65535):
+            errs.append(f"{tag}: packet size must be 1..65535.")
+        if a.tcp_tick is not None and a.tcp_tick <= 0:
+            errs.append(f"{tag}: TCP tick must be > 0.")
+        if a.peer is None:
+            continue
+        b = scene.agent_by_id(a.peer)
+        if b is None:
+            errs.append(f"{tag}: connected to unknown agent {a.peer}.")
+            continue
+        if b.type not in agent_peers(a.type):
+            errs.append(f"{tag}: {a.type} cannot connect to {b.type}.")
+        if a.node == b.node:
+            errs.append(f"{tag}: connected to an agent on the same node.")
+        if b.peer is not None:
+            errs.append(f"{tag}: agent {b.id} already connects to another agent.")
+        if targets.count(b.id) > 1:
+            errs.append(f"{tag}: agent {b.id} is used by more than one agent.")
+    for i, p in enumerate(scene.apps):
+        tag = f"Application {i + 1} ({p.type})"
+        a = scene.agent_by_id(p.agent)
+        if a is None:
+            errs.append(f"{tag}: unknown agent.")
+            continue
+        if p.type not in agent_apps(a.type):
+            errs.append(f"{tag}: cannot run on a {a.type} agent.")
+        if a.peer is None:
+            errs.append(f"{tag}: connect agent {a.id} to another agent first.")
+        if p.type in UDP_APPS:
+            if not _RATE_RE.match(p.rate):
+                errs.append(f"{tag}: rate '{p.rate}' invalid (e.g. 500k, 1m).")
+            if not (1 <= p.packet_size <= 65535):
+                errs.append(f"{tag}: packet size must be 1..65535.")
+        if p.type in ("CBR", "Ping") and p.interval is not None and p.interval <= 0:
+            errs.append(f"{tag}: interval must be > 0.")
+        if p.type in ("Exponential", "Pareto") and (p.burst_time <= 0 or p.idle_time <= 0):
+            errs.append(f"{tag}: burst and idle times must be > 0.")
+        if p.type == "Pareto" and p.shape <= 1:
+            errs.append(f"{tag}: Pareto shape must be > 1.")
+        if p.start < 0 or p.stop <= p.start:
+            errs.append(f"{tag}: need 0 <= start < stop.")
+        if p.stop > stop_time:
+            errs.append(f"{tag}: stops after simulation end ({g(stop_time)}s).")
 
 
 def _reachable(adj, src, dst) -> bool:
@@ -232,7 +305,7 @@ UDP_APP_VARS = {
 def _flow_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> None:
     """Shared agent/sink/app generation. node_ref(id) -> TCL node expression."""
     counters = {"tcp": 0, "udp": 0, "ping": 0}
-    if any(f.proto == "Ping" for f in scene.flows):
+    if any(f.proto == "Ping" for f in scene.flows) or any(a.type == "Ping" for a in scene.agents):
         lines += PING_RECV
     for i, f in enumerate(scene.flows):
         if f.proto == "Ping":
@@ -269,34 +342,91 @@ def _flow_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> N
         lines.append(f"$ns attach-agent {node_ref(f.dst)} ${sk}")
         lines.append(f"$ns connect ${ag} ${sk}")
         if f.proto == "Ping":
-            if f.interval is None:
-                lines.append(f'$ns at {g(f.start)} "${ag} send"')
-            else:
-                lines += [f"for {{set t {g(f.start)}}} {{$t < {g(f.stop)}}} "
-                          f"{{set t [expr {{$t + {g(f.interval)}}}]}} {{",
-                          f'    $ns at $t "${ag} send"', "}"]
+            _ping_lines(ag, f, lines)
             lines.append("")
             continue
         lines.append(f"set {ap} [new {app_cls}]")
         if f.proto == "UDP":
-            lines.append(f"${ap} set packetSize_ {f.packet_size}")
-            if f.app == "CBR":
-                if f.interval is not None:
-                    lines.append(f"${ap} set interval_ {g(f.interval)}")
-                else:
-                    lines.append(f"${ap} set rate_ {f.rate}")
-                if f.random:
-                    lines.append(f"${ap} set random_ 1")
-            else:
-                lines.append(f"${ap} set burst_time_ {g(f.burst_time)}")
-                lines.append(f"${ap} set idle_time_ {g(f.idle_time)}")
-                lines.append(f"${ap} set rate_ {f.rate}")
-                if f.app == "Pareto":
-                    lines.append(f"${ap} set shape_ {g(f.shape)}")
+            _traffic_lines(ap, f.app, f, lines)
         lines.append(f"${ap} attach-agent ${ag}")
         lines.append(f'$ns at {g(f.start)} "${ap} start"')
         lines.append(f'$ns at {g(f.stop)} "${ap} stop"')
         lines.append("")
+    _agent_block(scene, node_ref, lines, nam_colors)
+
+
+def _ping_lines(ag: str, p, lines: List[str]) -> None:
+    if p.interval is None:
+        lines.append(f'$ns at {g(p.start)} "${ag} send"')
+    else:
+        lines += [f"for {{set t {g(p.start)}}} {{$t < {g(p.stop)}}} "
+                  f"{{set t [expr {{$t + {g(p.interval)}}}]}} {{",
+                  f'    $ns at $t "${ag} send"', "}"]
+
+
+def _traffic_lines(ap: str, kind: str, p, lines: List[str]) -> None:
+    """Settings of a CBR, Exponential or Pareto source; p is a Flow or an App."""
+    lines.append(f"${ap} set packetSize_ {p.packet_size}")
+    if kind == "CBR":
+        if p.interval is not None:
+            lines.append(f"${ap} set interval_ {g(p.interval)}")
+        else:
+            lines.append(f"${ap} set rate_ {p.rate}")
+        if p.random:
+            lines.append(f"${ap} set random_ 1")
+    else:
+        lines.append(f"${ap} set burst_time_ {g(p.burst_time)}")
+        lines.append(f"${ap} set idle_time_ {g(p.idle_time)}")
+        lines.append(f"${ap} set rate_ {p.rate}")
+        if kind == "Pareto":
+            lines.append(f"${ap} set shape_ {g(p.shape)}")
+
+
+def _agent_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> None:
+    for i, a in enumerate(scene.agents):
+        ag = f"agent{a.id}"
+        lines.append(f"# Agent {a.id}: {a.type} on node {a.node}")
+        lines.append(f"set {ag} [new Agent/{a.type}]")
+        if a.type in TCP_VARIANTS:
+            opts = (("packetSize_", a.packet_size), ("window_", a.window), ("maxcwnd_", a.max_cwnd),
+                    ("windowInit_", a.window_init), ("maxburst_", a.max_burst))
+        else:
+            opts = (("packetSize_", a.packet_size),) if a.type == "UDP" else ()
+        for attr, val in opts:
+            if val is not None:
+                lines.append(f"${ag} set {attr} {val}")
+        if a.type in TCP_VARIANTS and a.tcp_tick is not None:
+            lines.append(f"${ag} set tcpTick_ {g(a.tcp_tick)}")
+        if nam_colors and a.type in TCP_VARIANTS + ["UDP", "Ping"]:
+            lines.append(f"${ag} set class_ {len(scene.flows) + i + 1}")
+        lines.append(f"$ns attach-agent {node_ref(a.node)} ${ag}")
+        lines.append("")
+    if any(a.peer is not None for a in scene.agents):
+        lines += [f"$ns connect $agent{a.id} $agent{a.peer}" for a in scene.agents if a.peer is not None]
+        lines.append("")
+    for i, p in enumerate(scene.apps):
+        ap, ag = f"app{i}", f"agent{p.agent}"
+        lines.append(f"# Application {i + 1}: {p.type} on agent {p.agent}")
+        if p.type == "Ping":
+            _ping_lines(ag, p, lines)
+        else:
+            cls = "Application/FTP" if p.type == "FTP" else UDP_APP_VARS[p.type][1]
+            lines.append(f"set {ap} [new {cls}]")
+            if p.type != "FTP":
+                _traffic_lines(ap, p.type, p, lines)
+            lines.append(f"${ap} attach-agent ${ag}")
+            lines.append(f'$ns at {g(p.start)} "${ap} start"')
+            lines.append(f'$ns at {g(p.stop)} "${ap} stop"')
+        lines.append("")
+
+
+def _cbq_lines(a: str, b: str, limit, flow_ids: int) -> List[str]:
+    """ns2 fails on a CBQ link without classes: give it one class that takes every flow."""
+    return [f"set cbql [$ns link {a} {b}]",
+            "set cbqt [new CBQClass]", "$cbqt setparams none 0 0.98 auto 8 2 0",
+            "set cbqc [new CBQClass]", "$cbqc setparams $cbqt true 0.98 auto 1 1 0",
+            "set cbqq [new Queue/DropTail]", f"$cbqq set limit_ {limit or 50}", "$cbqc install-queue $cbqq",
+            "$cbql insert $cbqt", "$cbql insert $cbqc", f"$cbql bind $cbqc 0 {flow_ids}"]
 
 
 def _wired(scene: Scene) -> str:
@@ -306,8 +436,9 @@ def _wired(scene: Scene) -> str:
     ref = lambda nid: f"$n{idx[nid]}"
     L: List[str] = ["# Generated by ns2gen (wired scenario)", "", "set ns [new Simulator]", ""]
 
-    if scene.flows:
-        for i in range(len(scene.flows)):
+    n_colors = len(scene.flows) + len(scene.agents)
+    if n_colors:
+        for i in range(n_colors):
             L.append(f"$ns color {i + 1} {NAM_COLORS[i % len(NAM_COLORS)]}")
         L.append("")
     L += [f"set tf [open {s.trace_file} w]", "$ns trace-all $tf",
@@ -330,7 +461,11 @@ def _wired(scene: Scene) -> str:
         if o:
             op = "duplex-link-op" if l.duplex else "simplex-link-op"
             L.append(f"$ns {op} {ref(l.a)} {ref(l.b)} orient {o}")
-        if l.queue_limit:
+        if l.queue == "CBQ":
+            L += _cbq_lines(ref(l.a), ref(l.b), l.queue_limit, n_colors)
+            if l.duplex:
+                L += _cbq_lines(ref(l.b), ref(l.a), l.queue_limit, n_colors)
+        elif l.queue_limit:
             L.append(f"$ns queue-limit {ref(l.a)} {ref(l.b)} {l.queue_limit}")
             if l.duplex:
                 L.append(f"$ns queue-limit {ref(l.b)} {ref(l.a)} {l.queue_limit}")

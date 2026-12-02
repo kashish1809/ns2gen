@@ -7,9 +7,11 @@ from typing import Dict, List, Optional
 
 FORMAT_VERSION = 1
 
-QUEUE_TYPES = ["DropTail", "RED", "FQ", "SFQ", "DRR"]
+QUEUE_TYPES = ["DropTail", "RED", "FQ", "SFQ", "DRR", "CBQ"]
 TCP_VARIANTS = ["TCP", "TCP/Reno", "TCP/Newreno", "TCP/Vegas", "TCP/Sack1"]
 UDP_APPS = ["CBR", "Exponential", "Pareto"]
+SINK_TYPES = ["TCPSink", "TCPSink/Sack1"]
+AGENT_TYPES = TCP_VARIANTS + SINK_TYPES + ["UDP", "Null", "Ping"]
 ROUTING = ["AODV", "DSDV", "DSR", "TORA"]
 MAC_TYPES = ["Mac/802_11", "Mac/Simple"]
 PROP_MODELS = ["Propagation/TwoRayGround", "Propagation/FreeSpace", "Propagation/Shadowing"]
@@ -91,6 +93,52 @@ class Flow:
 
 
 @dataclass
+class Agent:
+    """A single agent on a node, connected to another agent (peer) by hand."""
+    id: int
+    node: int
+    type: str = "TCP"                      # AGENT_TYPES
+    peer: Optional[int] = None             # id of the agent it sends to
+    # None = ns2 default; TCP agents, packet_size also UDP
+    packet_size: Optional[int] = None
+    window: Optional[int] = None
+    max_cwnd: Optional[int] = None
+    window_init: Optional[int] = None
+    tcp_tick: Optional[float] = None
+    max_burst: Optional[int] = None
+
+
+@dataclass
+class App:
+    """A traffic source on an Agent."""
+    agent: int
+    type: str = "FTP"                      # see agent_apps()
+    start: float = 1.0
+    stop: float = 4.0
+    packet_size: int = 1000
+    rate: str = "500k"
+    interval: Optional[float] = None       # CBR interval_; Ping: seconds between pings
+    random: bool = False
+    burst_time: float = 0.5
+    idle_time: float = 0.5
+    shape: float = 1.5
+
+
+def agent_apps(agent_type: str) -> List[str]:
+    """Applications an agent type can carry."""
+    if agent_type in TCP_VARIANTS:
+        return ["FTP"] + UDP_APPS
+    return {"UDP": UDP_APPS, "Ping": ["Ping"]}.get(agent_type, [])
+
+
+def agent_peers(agent_type: str) -> List[str]:
+    """Agent types an agent type can connect to."""
+    if agent_type in TCP_VARIANTS:
+        return SINK_TYPES
+    return {"UDP": ["Null"], "Ping": ["Ping"]}.get(agent_type, [])
+
+
+@dataclass
 class Movement:
     node: int
     time: float
@@ -149,6 +197,8 @@ class Scene:
     links: List[Link] = field(default_factory=list)
     flows: List[Flow] = field(default_factory=list)
     movements: List[Movement] = field(default_factory=list)
+    agents: List[Agent] = field(default_factory=list)
+    apps: List[App] = field(default_factory=list)
 
     # ---- helpers -------------------------------------------------------
     def node_by_id(self, nid: int) -> Optional[Node]:
@@ -170,6 +220,23 @@ class Scene:
         self.links = [l for l in self.links if nid not in (l.a, l.b)]
         self.flows = [f for f in self.flows if nid not in (f.src, f.dst)]
         self.movements = [m for m in self.movements if m.node != nid]
+        for a in [a for a in self.agents if a.node == nid]:
+            self.remove_agent(a.id)
+
+    def agent_by_id(self, aid: Optional[int]) -> Optional[Agent]:
+        return next((a for a in self.agents if a.id == aid), None)
+
+    def add_agent(self, node: int, type: str) -> Agent:
+        a = Agent(max((x.id for x in self.agents), default=-1) + 1, node, type)
+        self.agents.append(a)
+        return a
+
+    def remove_agent(self, aid: int) -> None:
+        self.agents = [a for a in self.agents if a.id != aid]
+        self.apps = [p for p in self.apps if p.agent != aid]
+        for a in self.agents:
+            if a.peer == aid:
+                a.peer = None
 
     def find_link(self, a: int, b: int) -> Optional[Link]:
         for l in self.links:
@@ -186,6 +253,8 @@ class Scene:
             "links": [asdict(l) for l in self.links],
             "flows": [asdict(f) for f in self.flows],
             "movements": [asdict(m) for m in self.movements],
+            "agents": [asdict(a) for a in self.agents],
+            "apps": [asdict(p) for p in self.apps],
         }
 
     @staticmethod
@@ -203,6 +272,8 @@ class Scene:
             links=build(Link, d.get("links", [])),
             flows=build(Flow, d.get("flows", [])),
             movements=build(Movement, d.get("movements", [])),
+            agents=build(Agent, d.get("agents", [])),
+            apps=build(App, d.get("apps", [])),
         )
 
     def save(self, path: str) -> None:

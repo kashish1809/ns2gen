@@ -268,6 +268,8 @@ pub fn validate(scene: &Scene) -> Vec<String> {
         }
     }
 
+    validate_agents(scene, &idset, &mut errs);
+
     if s.mode == "wired" && errs.is_empty() {
         // directed graph: a simplex link only carries traffic a -> b
         let mut adj: HashMap<i64, Vec<i64>> = HashMap::new();
@@ -292,8 +294,104 @@ pub fn validate(scene: &Scene) -> Vec<String> {
                 ));
             }
         }
+        for a in &scene.agents {
+            let Some(b) = a.peer.and_then(|p| scene.agent_by_id(p)) else { continue };
+            if !reachable(&adj, a.node, b.node) {
+                errs.push(format!("Agent {}: no link path to agent {}.", a.id, b.id));
+            } else if a.kind != "UDP" && !reachable(&adj, b.node, a.node) {
+                errs.push(format!(
+                    "Agent {}: needs a return path from agent {} (a one-way link blocks it).",
+                    a.id, b.id
+                ));
+            }
+        }
     }
     errs
+}
+
+fn validate_agents(scene: &Scene, idset: &HashSet<i64>, errs: &mut Vec<String>) {
+    let stop_time = scene.settings.stop_time;
+    let ids: HashSet<i64> = scene.agents.iter().map(|a| a.id).collect();
+    if ids.len() != scene.agents.len() {
+        errs.push("Duplicate agent ids.".into());
+    }
+    for a in &scene.agents {
+        let tag = format!("Agent {}", a.id);
+        if a.id < 0 {
+            errs.push(format!("{tag}: id must be >= 0."));
+        }
+        if !idset.contains(&a.node) {
+            errs.push(format!("{tag}: unknown node."));
+        }
+        if !known_agent(&a.kind) {
+            errs.push(format!("{tag}: unknown agent type '{}'.", a.kind));
+        }
+        for (val, name) in [(a.window, "window"), (a.max_cwnd, "max cwnd"),
+                            (a.window_init, "initial window"), (a.max_burst, "max burst")] {
+            if val.is_some_and(|v| v < 1) {
+                errs.push(format!("{tag}: {name} must be >= 1."));
+            }
+        }
+        if a.packet_size.is_some_and(|p| !(1..=65535).contains(&p)) {
+            errs.push(format!("{tag}: packet size must be 1..65535."));
+        }
+        if a.tcp_tick.is_some_and(|t| t <= 0.0) {
+            errs.push(format!("{tag}: TCP tick must be > 0."));
+        }
+        let Some(peer) = a.peer else { continue };
+        let Some(b) = scene.agent_by_id(peer) else {
+            errs.push(format!("{tag}: connected to unknown agent {peer}."));
+            continue;
+        };
+        if !one_of(&b.kind, agent_peers(&a.kind)) {
+            errs.push(format!("{tag}: {} cannot connect to {}.", a.kind, b.kind));
+        }
+        if a.node == b.node {
+            errs.push(format!("{tag}: connected to an agent on the same node."));
+        }
+        if b.peer.is_some() {
+            errs.push(format!("{tag}: agent {} already connects to another agent.", b.id));
+        }
+        if scene.agents.iter().filter(|x| x.peer == Some(b.id)).count() > 1 {
+            errs.push(format!("{tag}: agent {} is used by more than one agent.", b.id));
+        }
+    }
+    for (i, p) in scene.apps.iter().enumerate() {
+        let tag = format!("Application {} ({})", i + 1, p.kind);
+        let Some(a) = scene.agent_by_id(p.agent) else {
+            errs.push(format!("{tag}: unknown agent."));
+            continue;
+        };
+        if !one_of(&p.kind, agent_apps(&a.kind)) {
+            errs.push(format!("{tag}: cannot run on a {} agent.", a.kind));
+        }
+        if a.peer.is_none() {
+            errs.push(format!("{tag}: connect agent {} to another agent first.", a.id));
+        }
+        if one_of(&p.kind, UDP_APPS) {
+            if !rate_ok(&p.rate) {
+                errs.push(format!("{tag}: rate '{}' invalid (e.g. 500k, 1m).", p.rate));
+            }
+            if !(1..=65535).contains(&p.packet_size) {
+                errs.push(format!("{tag}: packet size must be 1..65535."));
+            }
+        }
+        if (p.kind == "CBR" || p.kind == "Ping") && p.interval.is_some_and(|v| v <= 0.0) {
+            errs.push(format!("{tag}: interval must be > 0."));
+        }
+        if (p.kind == "Exponential" || p.kind == "Pareto") && (p.burst_time <= 0.0 || p.idle_time <= 0.0) {
+            errs.push(format!("{tag}: burst and idle times must be > 0."));
+        }
+        if p.kind == "Pareto" && p.shape <= 1.0 {
+            errs.push(format!("{tag}: Pareto shape must be > 1."));
+        }
+        if p.start < 0.0 || p.stop <= p.start {
+            errs.push(format!("{tag}: need 0 <= start < stop."));
+        }
+        if p.stop > stop_time {
+            errs.push(format!("{tag}: stops after simulation end ({}s).", g(stop_time)));
+        }
+    }
 }
 
 fn reachable(adj: &HashMap<i64, Vec<i64>>, src: i64, dst: i64) -> bool {
@@ -356,7 +454,7 @@ fn udp_app_vars(app: &str) -> (&'static str, &'static str) {
 
 fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<String>, nam_colors: bool) {
     let (mut ntcp, mut nudp, mut nping) = (0usize, 0usize, 0usize);
-    if scene.flows.iter().any(|f| f.proto == "Ping") {
+    if scene.flows.iter().any(|f| f.proto == "Ping") || scene.agents.iter().any(|a| a.kind == "Ping") {
         push_all(l, PING_RECV);
     }
     for (i, f) in scene.flows.iter().enumerate() {
@@ -414,45 +512,130 @@ fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Strin
         l.push(format!("$ns attach-agent {} ${sk}", node_ref(f.dst)));
         l.push(format!("$ns connect ${ag} ${sk}"));
         if f.proto == "Ping" {
-            match f.interval {
-                None => l.push(format!("$ns at {} \"${ag} send\"", g(f.start))),
-                Some(iv) => {
-                    l.push(format!(
-                        "for {{set t {}}} {{$t < {}}} {{set t [expr {{$t + {}}}]}} {{",
-                        g(f.start), g(f.stop), g(iv)
-                    ));
-                    l.push(format!("    $ns at $t \"${ag} send\""));
-                    l.push("}".into());
-                }
-            }
+            ping_lines(&ag, f.start, f.stop, f.interval, l);
             l.push(String::new());
             continue;
         }
         l.push(format!("set {ap} [new {app_cls}]"));
         if f.proto == "UDP" {
-            l.push(format!("${ap} set packetSize_ {}", f.packet_size));
-            if f.app == "CBR" {
-                match f.interval {
-                    Some(iv) => l.push(format!("${ap} set interval_ {}", g(iv))),
-                    None => l.push(format!("${ap} set rate_ {}", f.rate)),
-                }
-                if f.random {
-                    l.push(format!("${ap} set random_ 1"));
-                }
-            } else {
-                l.push(format!("${ap} set burst_time_ {}", g(f.burst_time)));
-                l.push(format!("${ap} set idle_time_ {}", g(f.idle_time)));
-                l.push(format!("${ap} set rate_ {}", f.rate));
-                if f.app == "Pareto" {
-                    l.push(format!("${ap} set shape_ {}", g(f.shape)));
-                }
-            }
+            // a Flow carries the same traffic settings as an App
+            let p = App {
+                agent: 0, kind: f.app.clone(), start: f.start, stop: f.stop, packet_size: f.packet_size,
+                rate: f.rate.clone(), interval: f.interval, random: f.random, burst_time: f.burst_time,
+                idle_time: f.idle_time, shape: f.shape,
+            };
+            traffic_lines(&ap, &p, l);
         }
         l.push(format!("${ap} attach-agent ${ag}"));
         l.push(format!("$ns at {} \"${ap} start\"", g(f.start)));
         l.push(format!("$ns at {} \"${ap} stop\"", g(f.stop)));
         l.push(String::new());
     }
+    agent_block(scene, node_ref, l, nam_colors);
+}
+
+fn ping_lines(ag: &str, start: f64, stop: f64, interval: Option<f64>, l: &mut Vec<String>) {
+    match interval {
+        None => l.push(format!("$ns at {} \"${ag} send\"", g(start))),
+        Some(iv) => {
+            l.push(format!(
+                "for {{set t {}}} {{$t < {}}} {{set t [expr {{$t + {}}}]}} {{",
+                g(start), g(stop), g(iv)
+            ));
+            l.push(format!("    $ns at $t \"${ag} send\""));
+            l.push("}".into());
+        }
+    }
+}
+
+/// Settings of a CBR, Exponential or Pareto source.
+fn traffic_lines(ap: &str, p: &App, l: &mut Vec<String>) {
+    l.push(format!("${ap} set packetSize_ {}", p.packet_size));
+    if p.kind == "CBR" {
+        match p.interval {
+            Some(iv) => l.push(format!("${ap} set interval_ {}", g(iv))),
+            None => l.push(format!("${ap} set rate_ {}", p.rate)),
+        }
+        if p.random {
+            l.push(format!("${ap} set random_ 1"));
+        }
+    } else {
+        l.push(format!("${ap} set burst_time_ {}", g(p.burst_time)));
+        l.push(format!("${ap} set idle_time_ {}", g(p.idle_time)));
+        l.push(format!("${ap} set rate_ {}", p.rate));
+        if p.kind == "Pareto" {
+            l.push(format!("${ap} set shape_ {}", g(p.shape)));
+        }
+    }
+}
+
+fn agent_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<String>, nam_colors: bool) {
+    for (i, a) in scene.agents.iter().enumerate() {
+        let ag = format!("agent{}", a.id);
+        l.push(format!("# Agent {}: {} on node {}", a.id, a.kind, a.node));
+        l.push(format!("set {ag} [new Agent/{}]", a.kind));
+        let tcp = is_tcp(&a.kind);
+        let mut opts = Vec::new();
+        if tcp || a.kind == "UDP" {
+            opts.push(("packetSize_", a.packet_size));
+        }
+        if tcp {
+            opts.extend([("window_", a.window), ("maxcwnd_", a.max_cwnd), ("windowInit_", a.window_init),
+                         ("maxburst_", a.max_burst)]);
+        }
+        for (attr, val) in opts {
+            if let Some(v) = val {
+                l.push(format!("${ag} set {attr} {v}"));
+            }
+        }
+        if let (true, Some(t)) = (tcp, a.tcp_tick) {
+            l.push(format!("${ag} set tcpTick_ {}", g(t)));
+        }
+        if nam_colors && (tcp || a.kind == "UDP" || a.kind == "Ping") {
+            l.push(format!("${ag} set class_ {}", scene.flows.len() + i + 1));
+        }
+        l.push(format!("$ns attach-agent {} ${ag}", node_ref(a.node)));
+        l.push(String::new());
+    }
+    let mut connected = false;
+    for a in &scene.agents {
+        if let Some(peer) = a.peer {
+            l.push(format!("$ns connect $agent{} $agent{peer}", a.id));
+            connected = true;
+        }
+    }
+    if connected {
+        l.push(String::new());
+    }
+    for (i, p) in scene.apps.iter().enumerate() {
+        let (ap, ag) = (format!("app{i}"), format!("agent{}", p.agent));
+        l.push(format!("# Application {}: {} on agent {}", i + 1, p.kind, p.agent));
+        if p.kind == "Ping" {
+            ping_lines(&ag, p.start, p.stop, p.interval, l);
+        } else if p.kind == "FTP" {
+            l.push(format!("set {ap} [new Application/FTP]"));
+        } else {
+            l.push(format!("set {ap} [new {}]", udp_app_vars(&p.kind).1));
+            traffic_lines(&ap, p, l);
+        }
+        if p.kind != "Ping" {
+            l.push(format!("${ap} attach-agent ${ag}"));
+            l.push(format!("$ns at {} \"${ap} start\"", g(p.start)));
+            l.push(format!("$ns at {} \"${ap} stop\"", g(p.stop)));
+        }
+        l.push(String::new());
+    }
+}
+
+/// ns2 fails on a CBQ link without classes: give it one class that takes every flow.
+fn cbq_lines(a: &str, b: &str, limit: Option<i64>, flow_ids: usize, l: &mut Vec<String>) {
+    l.push(format!("set cbql [$ns link {a} {b}]"));
+    push_all(l, &["set cbqt [new CBQClass]", "$cbqt setparams none 0 0.98 auto 8 2 0",
+                  "set cbqc [new CBQClass]", "$cbqc setparams $cbqt true 0.98 auto 1 1 0",
+                  "set cbqq [new Queue/DropTail]"]);
+    l.push(format!("$cbqq set limit_ {}", limit.unwrap_or(50)));
+    push_all(l, &["$cbqc install-queue $cbqq", "$cbql insert $cbqt", "$cbql insert $cbqc"]);
+    l.push(format!("$cbql bind $cbqc 0 {flow_ids}"));
 }
 
 fn sorted_nodes(scene: &Scene) -> (Vec<&Node>, HashMap<i64, usize>) {
@@ -473,8 +656,9 @@ fn wired(scene: &Scene) -> String {
     let mut l: Vec<String> = Vec::new();
     push_all(&mut l, &["# Generated by ns2gen (wired scenario)", "", "set ns [new Simulator]", ""]);
 
-    if !scene.flows.is_empty() {
-        for i in 0..scene.flows.len() {
+    let n_colors = scene.flows.len() + scene.agents.len();
+    if n_colors > 0 {
+        for i in 0..n_colors {
             l.push(format!("$ns color {} {}", i + 1, NAM_COLORS[i % NAM_COLORS.len()]));
         }
         l.push(String::new());
@@ -504,7 +688,12 @@ fn wired(scene: &Scene) -> String {
                 l.push(format!("$ns {op} {} {} orient {o}", r(lk.a), r(lk.b)));
             }
         }
-        if let Some(q) = lk.queue_limit {
+        if lk.queue == "CBQ" {
+            cbq_lines(&r(lk.a), &r(lk.b), lk.queue_limit, n_colors, &mut l);
+            if lk.duplex {
+                cbq_lines(&r(lk.b), &r(lk.a), lk.queue_limit, n_colors, &mut l);
+            }
+        } else if let Some(q) = lk.queue_limit {
             if q != 0 {
                 l.push(format!("$ns queue-limit {} {} {q}", r(lk.a), r(lk.b)));
                 if lk.duplex {

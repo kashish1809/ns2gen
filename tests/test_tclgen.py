@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from ns2gen.model import Scene, Node, Link, Flow, Movement, Settings
+from ns2gen.model import Agent, App, Scene, Node, Link, Flow, Movement, Settings
 from ns2gen.tclgen import generate, validate
 
 
@@ -231,6 +231,36 @@ def test_preset_roundtrip():
         b.apply_preset({"radio": {"Pt_": 1}})
     with pytest.raises(ValueError):
         b.apply_preset({"ifq_len": "50"})
+
+
+def test_agents_and_apps():
+    sc = wired_scene()
+    sc.flows = []
+    ping, pong = sc.add_agent(0, "Ping"), sc.add_agent(2, "Ping")
+    tcp, sink = sc.add_agent(0, "TCP/Reno"), sc.add_agent(2, "TCPSink")
+    ping.peer, tcp.peer, tcp.window = pong.id, sink.id, 25
+    sc.apps = [App(ping.id, "Ping", 1, 4, interval=0.5), App(tcp.id, "FTP")]
+    t = generate(sc)
+    assert "$ns attach-agent $n0 $agent0" in t and "$ns connect $agent0 $agent1" in t
+    assert "$agent2 set window_ 25" in t and "$app1 attach-agent $agent2" in t
+    assert t.count("Agent/Ping instproc recv") == 1 and '$ns at $t "$agent0 send"' in t
+    sc.apps.append(App(sink.id, "FTP"))
+    assert any("cannot run on a TCPSink" in e for e in validate(sc))
+    sc.apps.pop()
+    sc.remove_agent(sink.id)
+    assert tcp.peer is None and any("connect agent 2" in e for e in validate(sc))
+    sc.remove_node(0)
+    assert [a.id for a in sc.agents] == [pong.id] and sc.apps == []
+
+
+def test_cbq_link_gets_classes():
+    sc = wired_scene()
+    sc.links[0].queue = "CBQ"
+    t = generate(sc)
+    assert t.count("$cbql bind $cbqc 0 2") == 2  # one per direction, both flows
+    sc.links[0].duplex = False
+    sc.flows = sc.flows[:0]
+    assert generate(sc).count("$cbql bind") == 1
 
 
 def test_wireless_validation():

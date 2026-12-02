@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import tkinter as tk
@@ -19,7 +21,8 @@ from .geometry import (PATTERNS, Viewport, dist_point_segment, nice_step, offset
 from .history import History
 from .model import (
     ANTENNAS, CHANNELS, IFQ_TYPES, LL_TYPES, MAC_TYPES, PHY_TYPES, PROP_MODELS,
-    QUEUE_TYPES, RADIO_80211B, RADIO_PARAMS, ROUTING, TCP_VARIANTS, UDP_APPS, Flow, Link, Movement, Scene,
+    AGENT_TYPES, QUEUE_TYPES, RADIO_80211B, RADIO_PARAMS, ROUTING, TCP_VARIANTS, UDP_APPS, App as Application, Flow, Link, Movement, Scene,
+    agent_apps, agent_peers,
 )
 from .tclgen import NAM_COLORS, generate, radio_errors, validate
 from .radio import ranges
@@ -36,6 +39,9 @@ TOOLS = [
     ("tcp", "TCP Flow (FTP)"),
     ("udp", "UDP Flow"),
     ("ping", "Ping"),
+    ("agent", "Add Agent"),
+    ("connect", "Connect Agents"),
+    ("app", "Add Application"),
     ("delete", "Delete"),
 ]
 TOOL_HINTS = {
@@ -46,10 +52,15 @@ TOOL_HINTS = {
     "tcp": "Click source node, then destination node.",
     "udp": "Click source node, then destination node.",
     "ping": "Click source node, then destination node.",
-    "delete": "Click a node, link or flow to delete it.",
+    "agent": "Pick the agent type above, then click a node.",
+    "connect": "Click the sending agent, then the receiving agent (TCP to TCPSink, UDP to Null, Ping to Ping).",
+    "app": "Click an agent to put an application on it.",
+    "delete": "Click a node, link, flow, agent or application to delete it.",
 }
 TOOL_CURSORS = {"select": "arrow", "pan": "fleur", "node": "crosshair", "link": "crosshair",
-                "tcp": "crosshair", "udp": "crosshair", "ping": "crosshair", "delete": "X_cursor"}
+                "tcp": "crosshair", "udp": "crosshair", "ping": "crosshair", "agent": "crosshair",
+                "connect": "crosshair", "app": "crosshair", "delete": "X_cursor"}
+AGENT_SHORT = {"TCP": "TCP", "TCPSink": "Sink", "TCPSink/Sack1": "Sink/S1"}
 DEFAULT_SIZE = {"wired": (800.0, 600.0), "wireless": (500.0, 500.0)}
 
 
@@ -149,7 +160,16 @@ class App(tk.Tk):
         self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0
         self._pan_from = None
         self.show = {k: tk.BooleanVar(value=k != "coords")
-                     for k in ("grid", "link_labels", "flow_labels", "paths", "coords")}
+                     for k in ("grid", "nodes", "links", "link_labels", "flow_labels", "agents", "apps",
+                               "paths", "coords", "cs")}
+        self.show["cs"].set(False)
+        self.hit_agents = []
+        self.hit_apps = []
+        self.pending_agent = None  # first agent id of the Connect tool
+        # settings for the next new link, agent and application (option bar)
+        self.opt = {k: tk.StringVar(value=v) for k, v in (
+            ("type", "duplex-link"), ("queue", "DropTail"), ("bandwidth", "1Mb"), ("delay", "10ms"),
+            ("queue_limit", ""), ("agent", "TCP"), ("app", "automatic"))}
         self.playing = False
 
         self._build_menu()
@@ -165,6 +185,9 @@ class App(tk.Tk):
         m = tk.Menu(self)
         f = tk.Menu(m, tearoff=0)
         f.add_command(label="New", accelerator="Ctrl+N", command=self.new)
+        f.add_command(label="New wired scenario", command=lambda: self.new("wired"))
+        f.add_command(label="New wireless scenario", command=lambda: self.new("wireless"))
+        f.add_command(label="New window", command=self.new_window)
         f.add_command(label="Open...", accelerator="Ctrl+O", command=self.open)
         f.add_command(label="Save", accelerator="Ctrl+S", command=self.save)
         f.add_command(label="Save As...", command=self.save_as)
@@ -186,7 +209,8 @@ class App(tk.Tk):
         v.add_checkbutton(label="Show connectivity (wireless)", variable=self.show_connectivity,
                           command=self.redraw)
         v.add_separator()
-        for key, label in (("grid", "Grid"), ("link_labels", "Link bandwidth and delay"),
+        for key, label in (("grid", "Grid"), ("nodes", "Nodes"), ("links", "Links"), ("agents", "Agents"),
+                           ("apps", "Applications"), ("cs", "Interference range (wireless)"), ("link_labels", "Link bandwidth and delay"),
                            ("flow_labels", "Flow labels"), ("paths", "Movement paths (wireless)"),
                            ("coords", "Node coordinates")):
             v.add_checkbutton(label=label, variable=self.show[key], command=self.redraw)
@@ -232,6 +256,8 @@ class App(tk.Tk):
         ttk.Button(tb, text="Export TCL...", command=self.export_tcl).pack(fill="x", pady=2)
         ttk.Button(tb, text="Run with ns2", command=self.run_ns).pack(fill="x", pady=2)
 
+        self.optbar = ttk.Frame(root, padding=(4, 4))
+        self.optbar.pack(side="top", fill="x")
         pw = ttk.PanedWindow(root, orient="horizontal")
         pw.pack(side="left", fill="both", expand=True)
 
@@ -253,7 +279,9 @@ class App(tk.Tk):
         self.props_frame = ttk.LabelFrame(side, text="Properties", padding=4)
         side.add(self.props_frame, weight=1)
         prev = ttk.LabelFrame(side, text="TCL preview", padding=4)
-        side.add(prev, weight=2)
+        side.add(prev, weight=1)
+        # room for the longest panel (a TCP agent) before the preview
+        self.after(200, lambda: side.sashpos(0, 400))
 
         bar = ttk.Frame(prev)
         bar.pack(side="bottom", fill="x", pady=(4, 0))
@@ -276,6 +304,8 @@ class App(tk.Tk):
         c.bind("<Delete>", lambda e: self.delete_selection())
         c.bind("<BackSpace>", lambda e: self.delete_selection())
         c.bind("<Escape>", lambda e: self.cancel_pending())
+        c.bind("<Button-3>", self.popup)
+        c.bind("<Double-Button-1>", self.on_double)
         c.bind("<Button-2>", self.pan_start)                       # middle button pans with any tool
         c.bind("<B2-Motion>", self.pan_move)
         c.bind("<ButtonRelease-2>", lambda e: self.pan_end())
@@ -350,8 +380,32 @@ class App(tk.Tk):
     def status_msg(self, text: str):
         self.status.configure(text=text)
 
+    def build_optbar(self):
+        """Settings for the next object of the current tool, like NSG2's panel above the scene."""
+        for w in self.optbar.winfo_children():
+            w.destroy()
+        t = self.tool.get()
+        rows = {"link": [("Link type", "type", ["duplex-link", "simplex-link"]), ("Queue", "queue", QUEUE_TYPES),
+                         ("Capacity", "bandwidth", None), ("Delay", "delay", None),
+                         ("Queue size", "queue_limit", None)],
+                "agent": [("Agent type", "agent", AGENT_TYPES)],
+                "app": [("Application", "app", ["automatic", "FTP", "CBR", "Exponential", "Pareto", "Ping"])]}
+        fields = rows.get(t)
+        if not fields:
+            ttk.Label(self.optbar, text=TOOL_HINTS.get(t, "")).pack(side="left")
+            return
+        for label, key, values in fields:
+            ttk.Label(self.optbar, text=label).pack(side="left", padx=(0, 3))
+            if values:
+                w = ttk.Combobox(self.optbar, textvariable=self.opt[key], values=values, state="readonly", width=11)
+            else:
+                w = ttk.Entry(self.optbar, textvariable=self.opt[key], width=6)
+            w.pack(side="left", padx=(0, 8))
+
     def on_tool_change(self):
         self.pending = None
+        self.pending_agent = None
+        self.build_optbar()
         t = self.tool.get()
         self.canvas.configure(cursor=TOOL_CURSORS.get(t, "arrow"))
         self.status_msg(TOOL_HINTS.get(t, ""))
@@ -359,6 +413,7 @@ class App(tk.Tk):
 
     def cancel_pending(self):
         self.pending = None
+        self.pending_agent = None
         self.canvas.delete("rubber")
         self.redraw()
 
@@ -405,7 +460,7 @@ class App(tk.Tk):
         pos = {n.id: vp.to_canvas(*self.world_pos(n)) for n in sc.nodes}
 
         if wired:
-            for l in sc.links:
+            for l in (sc.links if self.show["links"].get() else []):
                 if l.a not in pos or l.b not in pos:
                     continue
                 ax, ay = pos[l.a]
@@ -421,6 +476,10 @@ class App(tk.Tk):
         else:
             if rng:
                 self.draw_range(rng[0], pos)
+                if self.show["cs"].get():
+                    rp = rng[1] * vp.scale
+                    for cx, cy in pos.values():
+                        c.create_oval(cx - rp, cy - rp, cx + rp, cy + rp, outline="#ef9a9a", dash=(2, 5))
             for n in (sc.nodes if self.show["paths"].get() else []):
                 pts = [vp.to_canvas(n.x, n.y)]
                 for m in sorted((m for m in sc.movements if m.node == n.id), key=lambda m: m.time):
@@ -452,7 +511,8 @@ class App(tk.Tk):
                               text="Ping" if f.proto == "Ping" else f"{f.proto}/{f.app}")
             self.hit_flows.append((f, seg))
 
-        for n in sc.nodes:
+        self.draw_agents(pos)
+        for n in (sc.nodes if self.show["nodes"].get() else []):
             cx, cy = pos[n.id]
             selected = self.sel is not None and self.sel[1] is n
             fill = "#ffe082" if self.pending == n.id else "#e3f2fd"
@@ -465,6 +525,46 @@ class App(tk.Tk):
                 below.append(f"({wx:g}, {wy:g})" if not self.previewing() else f"({wx:.1f}, {wy:.1f})")
             if below:
                 c.create_text(cx, cy + NODE_R + 4, anchor="n", text="\n".join(below))
+
+    def draw_agents(self, pos):
+        """Agents as boxes around their node, applications as ovals further out."""
+        c, sc = self.canvas, self.scene
+        self.hit_agents, self.hit_apps = [], []
+        if not self.show["agents"].get():
+            return
+        at, seen = {}, {}
+        for a in sc.agents:
+            if a.node not in pos:
+                continue
+            k = seen.get(a.node, 0)
+            seen[a.node] = k + 1
+            ang = math.radians(-90 + 52 * k)
+            r = 48 + 34 * (k // 7)
+            at[a.id] = (pos[a.node][0] + r * math.cos(ang), pos[a.node][1] + r * math.sin(ang), ang)
+        for i, a in enumerate(sc.agents):
+            if a.id in at and a.peer in at:
+                color = NAM_COLORS[(len(sc.flows) + i) % len(NAM_COLORS)].lower()
+                c.create_line(*trim_segment(*at[a.id][:2], *at[a.peer][:2], 14), fill=color, dash=(4, 2), arrow="last")
+        for a in sc.agents:
+            if a.id not in at:
+                continue
+            x, y, ang = at[a.id]
+            c.create_line(*pos[a.node], x, y, fill="#aaaaaa")
+            apps = [p for p in sc.apps if p.agent == a.id] if self.show["apps"].get() else []
+            for k, p in enumerate(apps):
+                ax, ay = x + (40 + 34 * k) * math.cos(ang), y + (24 + 20 * k) * math.sin(ang)
+                c.create_line(x, y, ax, ay, fill="#aaaaaa")
+                self.hit_apps.append((p, ax, ay))
+            on = self.sel is not None and self.sel[1] is a
+            c.create_rectangle(x - 21, y - 9, x + 21, y + 9, fill="#ffe082" if self.pending_agent == a.id else "#fff3e0",
+                               outline="#1565c0" if on else "#ef6c00", width=2 if on else 1)
+            c.create_text(x, y, text=AGENT_SHORT.get(a.type, a.type.replace("TCP/", "")), font="TkSmallCaptionFont")
+            self.hit_agents.append((a, x, y))
+        for p, x, y in self.hit_apps:
+            on = self.sel is not None and self.sel[1] is p
+            c.create_oval(x - 18, y - 9, x + 18, y + 9, fill="#e8f5e9", outline="#1565c0" if on else "#2e7d32",
+                          width=2 if on else 1)
+            c.create_text(x, y, text={"Exponential": "Exp"}.get(p.type, p.type), font="TkSmallCaptionFont")
 
     # ------------------------------------------------------- zoom and pan
     def make_viewport(self, zoom, ox, oy):
@@ -603,6 +703,10 @@ class App(tk.Tk):
         self.changed()
 
     def hit(self, cx, cy):
+        for kind, items, w in (("app", self.hit_apps, 18), ("agent", self.hit_agents, 21)):
+            for obj, x, y in reversed(items):
+                if abs(x - cx) <= w and abs(y - cy) <= 9:
+                    return (kind, obj)
         for n in reversed(self.scene.nodes):
             px, py = self.vp.to_canvas(*self.world_pos(n))
             if (px - cx) ** 2 + (py - cy) ** 2 <= (NODE_R + 2) ** 2:
@@ -647,9 +751,138 @@ class App(tk.Tk):
             self.two_click(hit, self.make_link)
         elif t in ("tcp", "udp", "ping"):
             self.two_click(hit, lambda a, b: self.make_flow(a, b, t))
+        elif t == "agent":
+            if hit and hit[0] == "node":
+                self.push()
+                a = self.scene.add_agent(hit[1].id, self.opt["agent"].get())
+                self.sel = ("agent", a)
+                self.changed()
+                self.after_idle(self.build_props)
+        elif t == "connect":
+            self.click_connect(hit)
+        elif t == "app":
+            if hit and hit[0] == "agent":
+                self.add_app(hit[1])
         elif t == "delete":
             if hit:
                 self.delete_object(hit)
+
+    def click_connect(self, hit):
+        if not hit or hit[0] != "agent":
+            self.cancel_pending()
+            return
+        a = hit[1]
+        if self.pending_agent is None:
+            if not agent_peers(a.type):
+                self.status_msg(f"A {a.type} agent only receives. Click the sending agent first.")
+                return
+            self.pending_agent = a.id
+            self.status_msg(f"Now click a {' or '.join(agent_peers(a.type))} agent on another node (Esc to cancel).")
+            self.redraw()
+            return
+        src, self.pending_agent = self.scene.agent_by_id(self.pending_agent), None
+        if src is None or src is a:
+            self.cancel_pending()
+        elif a.type not in agent_peers(src.type):
+            self.cancel_pending()
+            self.status_msg(f"{src.type} cannot connect to {a.type}.")
+        else:
+            self.push()
+            src.peer = a.id
+            self.sel = ("agent", src)
+            self.changed()
+            self.after_idle(self.build_props)
+
+    def add_app(self, agent):
+        kinds = agent_apps(agent.type)
+        kind = self.opt["app"].get()
+        if kind == "automatic":
+            kind = kinds[0] if kinds else ""
+        if kind not in kinds:
+            self.status_msg(f"A {agent.type} agent can carry: {', '.join(kinds) or 'nothing'}.")
+            return
+        st = self.scene.settings.stop_time
+        self.push()
+        p = Application(agent.id, kind, round(st * 0.2, 2), round(st * 0.8, 2),
+                        interval=1.0 if kind == "Ping" else None)
+        self.scene.apps.append(p)
+        self.sel = ("app", p)
+        self.changed()
+        self.after_idle(self.build_props)
+
+    # ------------------------------------------------- right-click menus
+    def on_double(self, e):
+        hit = self.hit(e.x, e.y) if self.vp else None
+        if self.tool.get() == "select" and hit and hit[0] == "link":
+            self.drag_node = None
+            self.setup_link(hit[1])
+
+    def popup(self, e):
+        hit = self.hit(e.x, e.y) if self.vp else None
+        if not hit:
+            return
+        kind, obj = hit
+        self.set_sel(hit)
+        m = tk.Menu(self, tearoff=0)
+        if kind == "link":
+            m.add_command(label="Setup...", command=lambda: self.setup_link(obj))
+            m.add_command(label="Reverse direction", command=lambda: self.reverse_link(obj))
+        elif kind == "node" and self.scene.settings.mode == "wireless":
+            m.add_command(label="Waypoint", command=lambda: self.add_movement(obj))
+        elif kind == "agent":
+            m.add_command(label="Add application", command=lambda: self.add_app(obj))
+            if obj.peer is not None:
+                m.add_command(label="Disconnect", command=lambda: self.disconnect_agent(obj))
+        m.add_command(label="Delete", command=lambda: self.delete_object(hit))
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+
+    def disconnect_agent(self, a):
+        self.push()
+        a.peer = None
+        self.changed()
+        self.after_idle(self.build_props)
+
+    def reverse_link(self, l):
+        self.push()
+        l.a, l.b = l.b, l.a
+        self.changed()
+        self.after_idle(self.build_props)
+
+    def setup_link(self, l):
+        ids = [str(n.id) for n in self.scene.nodes]
+        fields = [("a", "From node", "combo", l.a, ids), ("b", "To node", "combo", l.b, ids),
+                  ("type", "Link type", "combo", "duplex-link" if l.duplex else "simplex-link",
+                   ["duplex-link", "simplex-link"]),
+                  ("queue", "Queue type", "combo", l.queue, QUEUE_TYPES),
+                  ("bandwidth", "Capacity (e.g. 10Mb)", "entry", l.bandwidth, None),
+                  ("delay", "Propagation delay (e.g. 10ms)", "entry", l.delay, None),
+                  ("queue_limit", "Queue size (blank = default)", "entry", fmt(l.queue_limit), None)]
+
+        def make(v):
+            q = v["queue_limit"].strip()
+            return Link(int(v["a"]), int(v["b"]), v["bandwidth"].strip(), v["delay"].strip(), v["queue"],
+                        v["type"] == "duplex-link", int(q) if q else None)
+
+        def check(v):
+            try:
+                new = make(v)
+            except ValueError:
+                return "Queue size must be a whole number."
+            other = self.scene.find_link(new.a, new.b)
+            if other is not None and other is not l:
+                return "Those nodes are already linked."
+            trial = Scene(nodes=self.scene.nodes, links=[new])
+            return "\n".join(x for x in validate(trial) if x.startswith("Link ")) or None
+
+        r = ask_form(self, "Link parameters setup", fields, check)
+        if r:
+            self.push()
+            l.__dict__.update(make(r).__dict__)
+            self.changed()
+            self.after_idle(self.build_props)
 
     def on_drag(self, e):
         if self._pan_from is not None:
@@ -701,7 +934,9 @@ class App(tk.Tk):
             self.set_sel(("link", existing))
             return
         self.push()
-        l = Link(a, b)
+        q = self.opt["queue_limit"].get().strip()
+        l = Link(a, b, self.opt["bandwidth"].get().strip(), self.opt["delay"].get().strip(), self.opt["queue"].get(),
+                 self.opt["type"].get() == "duplex-link", int(q) if q.isdigit() else None)
         self.scene.links.append(l)
         self.sel = ("link", l)
         self.changed()
@@ -733,7 +968,11 @@ class App(tk.Tk):
             sc.links = [l for l in sc.links if l is not obj]
         elif kind == "flow":
             sc.flows = [f for f in sc.flows if f is not obj]
-        if self.sel is not None and (self.sel[1] is obj or kind == "node"):
+        elif kind == "agent":
+            sc.remove_agent(obj.id)
+        elif kind == "app":
+            sc.apps = [p for p in sc.apps if p is not obj]
+        if self.sel is not None and (self.sel[1] is obj or kind in ("node", "agent")):
             self.sel = None
         self.changed()
         self.after_idle(self.build_props)
@@ -777,6 +1016,8 @@ class App(tk.Tk):
             self.add_entry(row, "Queue limit", self.getter(obj, "queue_limit"),
                            self.setter(obj, "queue_limit", int, allow_empty=True)); row += 1
             self.add_check(row, "Duplex", obj, "duplex"); row += 1
+            ttk.Button(grid, text="Setup...", command=lambda: self.setup_link(obj)).grid(
+                row=row, column=1, sticky="e", padx=4, pady=4)
         elif kind == "flow":
             self.add_static(row, "Flow", f"{obj.src} -> {obj.dst}"); row += 1
             if obj.proto == "TCP":
@@ -801,28 +1042,93 @@ class App(tk.Tk):
                     self.after_idle(self.build_props)  # fields depend on the app
 
                 self.add_combo(row, "Application", UDP_APPS, self.getter(obj, "app"), change_app); row += 1
-                self.add_entry(row, "Packet size", self.getter(obj, "packet_size"),
-                               self.setter(obj, "packet_size", int)); row += 1
-                if obj.app == "CBR":
-                    self.add_entry(row, "Rate", self.getter(obj, "rate"), self.setter(obj, "rate", str)); row += 1
-                    self.add_entry(row, "Interval (s)", self.getter(obj, "interval"),
-                                   self.setter(obj, "interval", float, allow_empty=True)); row += 1
-                    self.add_check(row, "Random", obj, "random"); row += 1
-                else:
-                    self.add_entry(row, "Rate", self.getter(obj, "rate"), self.setter(obj, "rate", str)); row += 1
-                    self.add_entry(row, "Burst time (s)", self.getter(obj, "burst_time"),
-                                   self.setter(obj, "burst_time", float)); row += 1
-                    self.add_entry(row, "Idle time (s)", self.getter(obj, "idle_time"),
-                                   self.setter(obj, "idle_time", float)); row += 1
-                    if obj.app == "Pareto":
-                        self.add_entry(row, "Shape", self.getter(obj, "shape"),
-                                       self.setter(obj, "shape", float)); row += 1
+                row = self.traffic_fields(row, obj, obj.app)
+            self.add_entry(row, "Start (s)", self.getter(obj, "start"), self.setter(obj, "start", float)); row += 1
+            self.add_entry(row, "Stop (s)", self.getter(obj, "stop"), self.setter(obj, "stop", float)); row += 1
+
+        elif kind == "agent":
+            self.add_static(row, "Agent", f"{obj.id} on node {obj.node}"); row += 1
+
+            def change_type(v):
+                if v != obj.type:
+                    self.push()
+                    obj.type = v
+                    self.changed()
+                    self.after_idle(self.build_props)  # fields depend on the type
+
+            self.add_combo(row, "Type", AGENT_TYPES, self.getter(obj, "type"), change_type); row += 1
+            self.add_static(row, "Connected to", "none" if obj.peer is None else f"agent {obj.peer}"); row += 1
+            names = [("packet_size", "Packet size", int)] if obj.type == "UDP" else []
+            if obj.type in TCP_VARIANTS:
+                names = [("packet_size", "Packet size", int), ("window", "Window", int), ("max_cwnd", "Max cwnd", int),
+                         ("window_init", "Initial window", int), ("tcp_tick", "TCP tick (s)", float),
+                         ("max_burst", "Max burst", int)]
+            for name, label, conv in names:  # blank = ns2 default
+                self.add_entry(row, label, self.getter(obj, name),
+                               self.setter(obj, name, conv, allow_empty=True)); row += 1
+        elif kind == "app":
+            agent = self.scene.agent_by_id(obj.agent)
+            self.add_static(row, "Application", f"on agent {obj.agent}"); row += 1
+            set_type = self.setter(obj, "type", str)
+
+            def change_kind(v):
+                set_type(v)
+                self.after_idle(self.build_props)
+
+            self.add_combo(row, "Type", agent_apps(agent.type) if agent else [], self.getter(obj, "type"),
+                           change_kind); row += 1
+            if obj.type in UDP_APPS:
+                row = self.traffic_fields(row, obj, obj.type)
+            elif obj.type == "Ping":
+                self.add_entry(row, "Interval (s)", self.getter(obj, "interval"),
+                               self.setter(obj, "interval", float, allow_empty=True)); row += 1
             self.add_entry(row, "Start (s)", self.getter(obj, "start"), self.setter(obj, "start", float)); row += 1
             self.add_entry(row, "Stop (s)", self.getter(obj, "stop"), self.setter(obj, "stop", float)); row += 1
 
         if kind == "node" and wireless:
             self.build_movements(obj)
         ttk.Button(self.props_frame, text="Delete", command=self.delete_selection).pack(anchor="e", pady=(8, 0))
+
+    def traffic_fields(self, row, obj, kind) -> int:
+        """CBR, Exponential and Pareto settings of a flow or an application."""
+        self.add_entry(row, "Packet size", self.getter(obj, "packet_size"),
+                       self.setter(obj, "packet_size", int)); row += 1
+        self.add_entry(row, "Rate", self.getter(obj, "rate"), self.setter(obj, "rate", str)); row += 1
+        if kind == "CBR":
+            self.add_entry(row, "Interval (s)", self.getter(obj, "interval"),
+                           self.setter(obj, "interval", float, allow_empty=True)); row += 1
+            self.add_check(row, "Random", obj, "random"); row += 1
+        else:
+            self.add_entry(row, "Burst time (s)", self.getter(obj, "burst_time"),
+                           self.setter(obj, "burst_time", float)); row += 1
+            self.add_entry(row, "Idle time (s)", self.getter(obj, "idle_time"),
+                           self.setter(obj, "idle_time", float)); row += 1
+            if kind == "Pareto":
+                self.add_entry(row, "Shape", self.getter(obj, "shape"), self.setter(obj, "shape", float)); row += 1
+        return row
+
+    def add_movement(self, node) -> bool:
+        last = max((m.time for m in self.scene.movements if m.node == node.id), default=0.0)
+        fields = [("time", "Time (s)", "entry", fmt(last + 1.0), None),
+                  ("x", "Target X", "entry", fmt(node.x), None),
+                  ("y", "Target Y", "entry", fmt(node.y), None),
+                  ("speed", "Speed (m/s)", "entry", "5", None)]
+
+        def check(v):
+            try:
+                [float(v[k]) for k in ("time", "x", "y", "speed")]
+            except ValueError:
+                return "All values must be numbers."
+            return None
+
+        r = ask_form(self, "Add movement", fields, check)
+        if r:
+            self.push()
+            self.scene.movements.append(Movement(node.id, float(r["time"]), float(r["x"]),
+                                                 float(r["y"]), float(r["speed"])))
+            self.changed()
+            self.after_idle(self.build_props)
+        return bool(r)
 
     def build_movements(self, node):
         box = ttk.LabelFrame(self.props_frame, text="Movements", padding=4)
@@ -841,25 +1147,7 @@ class App(tk.Tk):
                     tv.insert("", "end", iid=str(i), values=(fmt(m.time), fmt(m.x), fmt(m.y), fmt(m.speed)))
 
         def add():
-            last = max((m.time for m in self.scene.movements if m.node == node.id), default=0.0)
-            fields = [("time", "Time (s)", "entry", fmt(last + 1.0), None),
-                      ("x", "Target X", "entry", fmt(node.x), None),
-                      ("y", "Target Y", "entry", fmt(node.y), None),
-                      ("speed", "Speed (m/s)", "entry", "5", None)]
-
-            def check(v):
-                try:
-                    [float(v[k]) for k in ("time", "x", "y", "speed")]
-                except ValueError:
-                    return "All values must be numbers."
-                return None
-
-            r = ask_form(self, "Add movement", fields, check)
-            if r:
-                self.push()
-                self.scene.movements.append(Movement(node.id, float(r["time"]), float(r["x"]),
-                                                     float(r["y"]), float(r["speed"])))
-                self.changed()
+            if self.add_movement(node):
                 fill()
 
         def remove():
@@ -1093,10 +1381,17 @@ class App(tk.Tk):
             return self.save()
         return True
 
-    def new(self):
+    def new_window(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")])))
+        subprocess.Popen([sys.executable, "-m", "ns2gen"], env=env, start_new_session=True)
+
+    def new(self, mode="wired"):
         if not self.confirm_discard():
             return
         self.scene = Scene()
+        self.scene.settings.mode = mode
+        self.scene.settings.width, self.scene.settings.height = DEFAULT_SIZE[mode]
         self.path = None
         self.dirty = False
         self.sel = None

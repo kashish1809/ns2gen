@@ -1,0 +1,3 @@
+Agent 0: needs a return path from agent 1 (a one-way link blocks it).
+Agent 2: no link path to agent 3.
+Agent 6: needs a return path from agent 7 (a one-way link blocks it).

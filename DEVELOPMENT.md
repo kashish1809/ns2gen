@@ -18,7 +18,7 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 ## What has been verified
 
 - Python: tests pass with pytest (generator, validation, geometry, undo, CLI).
-- Rust: 10 tests pass, including 19 golden scenes and 34 number-format cases compared
+- Rust: 10 tests pass, including 23 golden scenes and 34 number-format cases compared
   against Python output.
 - New flow panels (TCP options, UDP app switch, Ping) were driven from code on a real
   display: right fields appear, app switch rebuilds the panel, undo restores it.
@@ -84,6 +84,12 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 - The GUI opened every golden scene, its panels and dialogs without errors on Python 3.8 and
   3.9 (virtual screen). The app menu command opens the window there.
 
+- 2026-12-02, `wired_agents` (with a CBQ link) and `wireless_agents` ran in ns2 2.35 with exit 0.
+  Pings sent by Ping agents were answered. When two applications share one UDP agent, ns2
+  labels packets with the type of the application started last, so per-type counts mix.
+- The agent, application and link tools were driven from code on a real display, and the
+  result ran in ns2 and opened in nam.
+
 ## What has NOT been verified
 
 - The GUI has only been driven from code and seen in screenshots, not used by hand.
@@ -97,6 +103,9 @@ Done:
   (`orient`), NAM flow colours.
 - Agents and applications: TCP (Tahoe, Reno, Newreno, Vegas, Sack1) with FTP; UDP with CBR,
   Exponential or Pareto; Ping (one ping, or one every N seconds).
+- Separate agents and applications, as in NSG2: agents (TCP variants, sinks, UDP, Null, Ping) on
+  nodes, connected by hand, with any number of applications each. Flows still work.
+- CBQ links get one class that takes every flow; ns2 fails on a CBQ link without classes.
 - TCP options: `packetSize_`, `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_` (written
   only when set). CBR options: `interval_` (replaces `rate_`), `random_`.
 - Wireless: `node-config` (AODV, DSDV, DSR, TORA; 802.11 or simple MAC; three propagation

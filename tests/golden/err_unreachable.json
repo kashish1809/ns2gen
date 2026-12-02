@@ -159,5 +159,7 @@
       "shape": 1.5
     }
   ],
-  "movements": []
+  "movements": [],
+  "agents": [],
+  "apps": []
 }

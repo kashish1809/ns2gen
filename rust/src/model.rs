@@ -2,9 +2,39 @@
 
 use crate::json::{self, Value};
 
-pub const QUEUE_TYPES: &[&str] = &["DropTail", "RED", "FQ", "SFQ", "DRR"];
+pub const QUEUE_TYPES: &[&str] = &["DropTail", "RED", "FQ", "SFQ", "DRR", "CBQ"];
 pub const TCP_VARIANTS: &[&str] = &["TCP", "TCP/Reno", "TCP/Newreno", "TCP/Vegas", "TCP/Sack1"];
 pub const UDP_APPS: &[&str] = &["CBR", "Exponential", "Pareto"];
+pub const TCP_APPS: &[&str] = &["FTP", "CBR", "Exponential", "Pareto"];
+pub const SINK_TYPES: &[&str] = &["TCPSink", "TCPSink/Sack1"];
+
+pub fn is_tcp(agent_type: &str) -> bool {
+    TCP_VARIANTS.contains(&agent_type)
+}
+
+pub fn known_agent(agent_type: &str) -> bool {
+    is_tcp(agent_type) || SINK_TYPES.contains(&agent_type) || ["UDP", "Null", "Ping"].contains(&agent_type)
+}
+
+/// Applications an agent type can carry.
+pub fn agent_apps(agent_type: &str) -> &'static [&'static str] {
+    match agent_type {
+        "UDP" => UDP_APPS,
+        "Ping" => &["Ping"],
+        t if is_tcp(t) => TCP_APPS,
+        _ => &[],
+    }
+}
+
+/// Agent types an agent type can connect to.
+pub fn agent_peers(agent_type: &str) -> &'static [&'static str] {
+    match agent_type {
+        "UDP" => &["Null"],
+        "Ping" => &["Ping"],
+        t if is_tcp(t) => SINK_TYPES,
+        _ => &[],
+    }
+}
 pub const ROUTING: &[&str] = &["AODV", "DSDV", "DSR", "TORA"];
 pub const MAC_TYPES: &[&str] = &["Mac/802_11", "Mac/Simple"];
 pub const PROP_MODELS: &[&str] = &["Propagation/TwoRayGround", "Propagation/FreeSpace", "Propagation/Shadowing"];
@@ -93,6 +123,37 @@ impl Flow {
     }
 }
 
+/// A single agent on a node, connected to another agent (peer) by hand.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Agent {
+    pub id: i64,
+    pub node: i64,
+    pub kind: String,
+    pub peer: Option<i64>,
+    pub packet_size: Option<i64>,
+    pub window: Option<i64>,
+    pub max_cwnd: Option<i64>,
+    pub window_init: Option<i64>,
+    pub tcp_tick: Option<f64>,
+    pub max_burst: Option<i64>,
+}
+
+/// A traffic source on an Agent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct App {
+    pub agent: i64,
+    pub kind: String,
+    pub start: f64,
+    pub stop: f64,
+    pub packet_size: i64,
+    pub rate: String,
+    pub interval: Option<f64>,
+    pub random: bool,
+    pub burst_time: f64,
+    pub idle_time: f64,
+    pub shape: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Movement {
     pub node: i64,
@@ -155,6 +216,8 @@ pub struct Scene {
     pub links: Vec<Link>,
     pub flows: Vec<Flow>,
     pub movements: Vec<Movement>,
+    pub agents: Vec<Agent>,
+    pub apps: Vec<App>,
 }
 
 impl Scene {
@@ -178,6 +241,24 @@ impl Scene {
         self.links.retain(|l| l.a != id && l.b != id);
         self.flows.retain(|f| f.src != id && f.dst != id);
         self.movements.retain(|m| m.node != id);
+        let gone: Vec<i64> = self.agents.iter().filter(|a| a.node == id).map(|a| a.id).collect();
+        for aid in gone {
+            self.remove_agent(aid);
+        }
+    }
+
+    pub fn agent_by_id(&self, id: i64) -> Option<&Agent> {
+        self.agents.iter().find(|a| a.id == id)
+    }
+
+    pub fn remove_agent(&mut self, id: i64) {
+        self.agents.retain(|a| a.id != id);
+        self.apps.retain(|p| p.agent != id);
+        for a in &mut self.agents {
+            if a.peer == Some(id) {
+                a.peer = None;
+            }
+        }
     }
 
     pub fn find_link(&self, a: i64, b: i64) -> Option<usize> {
@@ -262,6 +343,35 @@ impl Scene {
                 speed: num(m, "speed", 5.0)?,
             });
         }
+        for a in arr(v, "agents")? {
+            sc.agents.push(Agent {
+                id: int(a, "id", None)?.ok_or("agent without id")?,
+                node: int(a, "node", None)?.ok_or("agent without node")?,
+                kind: string(a, "type", "TCP")?,
+                peer: int(a, "peer", None)?,
+                packet_size: int(a, "packet_size", None)?,
+                window: int(a, "window", None)?,
+                max_cwnd: int(a, "max_cwnd", None)?,
+                window_init: int(a, "window_init", None)?,
+                tcp_tick: opt_num(a, "tcp_tick")?,
+                max_burst: int(a, "max_burst", None)?,
+            });
+        }
+        for p in arr(v, "apps")? {
+            sc.apps.push(App {
+                agent: int(p, "agent", None)?.ok_or("application without agent")?,
+                kind: string(p, "type", "FTP")?,
+                start: num(p, "start", 1.0)?,
+                stop: num(p, "stop", 4.0)?,
+                packet_size: int(p, "packet_size", Some(1000))?.unwrap_or(1000),
+                rate: string(p, "rate", "500k")?,
+                interval: opt_num(p, "interval")?,
+                random: boolean(p, "random", false)?,
+                burst_time: num(p, "burst_time", 0.5)?,
+                idle_time: num(p, "idle_time", 0.5)?,
+                shape: num(p, "shape", 1.5)?,
+            });
+        }
         Ok(sc)
     }
 
@@ -327,6 +437,21 @@ impl Scene {
             ("movements".into(), Value::Arr(self.movements.iter().map(|x| Value::Obj(vec![
                 ("node".into(), n(x.node as f64)), ("time".into(), n(x.time)),
                 ("x".into(), n(x.x)), ("y".into(), n(x.y)), ("speed".into(), n(x.speed)),
+            ])).collect())),
+            ("agents".into(), Value::Arr(self.agents.iter().map(|x| Value::Obj(vec![
+                ("id".into(), n(x.id as f64)), ("node".into(), n(x.node as f64)),
+                ("type".into(), st(&x.kind)), ("peer".into(), opt(x.peer)),
+                ("packet_size".into(), opt(x.packet_size)), ("window".into(), opt(x.window)),
+                ("max_cwnd".into(), opt(x.max_cwnd)), ("window_init".into(), opt(x.window_init)),
+                ("tcp_tick".into(), optf(x.tcp_tick)), ("max_burst".into(), opt(x.max_burst)),
+            ])).collect())),
+            ("apps".into(), Value::Arr(self.apps.iter().map(|x| Value::Obj(vec![
+                ("agent".into(), n(x.agent as f64)), ("type".into(), st(&x.kind)),
+                ("start".into(), n(x.start)), ("stop".into(), n(x.stop)),
+                ("packet_size".into(), n(x.packet_size as f64)), ("rate".into(), st(&x.rate)),
+                ("interval".into(), optf(x.interval)), ("random".into(), Value::Bool(x.random)),
+                ("burst_time".into(), n(x.burst_time)), ("idle_time".into(), n(x.idle_time)),
+                ("shape".into(), n(x.shape)),
             ])).collect())),
         ])
     }

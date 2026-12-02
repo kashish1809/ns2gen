@@ -35,7 +35,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ns2
       - run: |
           mkdir -p t/run
-          for f in wired_basic wired_all wired_sparse_ids wired_apps wireless_basic wireless_all wireless_apps wireless_radio; do
+          for f in wired_basic wired_all wired_sparse_ids wired_apps wireless_basic wireless_all wireless_apps wireless_radio wired_agents wireless_agents; do
             python3 -m ns2gen tests/golden/$f.json --export t/$f.tcl
           done
           sed -i '/exec nam/d' t/*.tcl

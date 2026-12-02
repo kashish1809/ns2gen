@@ -43,6 +43,9 @@ ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2
 
 1. **Add Node**: click canvas. **Add Link**: click two nodes.
 2. **TCP Flow (FTP)** / **UDP Flow** / **Ping**: click source, then destination.
+   Or build traffic by hand: **Add Agent** (TCP, sinks, UDP, Null, Ping), **Connect Agents**,
+   **Add Application**. Link options sit above the canvas; double-click or right-click a link
+   and choose **Setup** to change it, including the nodes it joins.
 3. Select anything to edit it in the Properties panel. TCL preview updates live.
 4. **Simulation > Settings**: wired or wireless, stop time, file names, wireless options
    (routing, MAC, propagation...). Wireless nodes get X/Y and optional movements.

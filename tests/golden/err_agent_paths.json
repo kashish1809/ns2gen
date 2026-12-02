@@ -1,0 +1,152 @@
+{
+  "format": 1,
+  "settings": {
+    "mode": "wired",
+    "stop_time": 5.0,
+    "trace_file": "out.tr",
+    "nam_file": "out.nam",
+    "run_nam": true,
+    "width": 800.0,
+    "height": 600.0,
+    "routing": "AODV",
+    "mac": "Mac/802_11",
+    "prop": "Propagation/TwoRayGround",
+    "ifq": "Queue/DropTail/PriQueue",
+    "ifq_len": 50,
+    "antenna": "Antenna/OmniAntenna",
+    "phy": "Phy/WirelessPhy",
+    "channel": "Channel/WirelessChannel",
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
+  },
+  "nodes": [
+    {
+      "id": 0,
+      "x": 0,
+      "y": 0,
+      "label": ""
+    },
+    {
+      "id": 1,
+      "x": 100,
+      "y": 0,
+      "label": ""
+    }
+  ],
+  "links": [
+    {
+      "a": 0,
+      "b": 1,
+      "bandwidth": "1Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": false,
+      "queue_limit": null
+    }
+  ],
+  "flows": [],
+  "movements": [],
+  "agents": [
+    {
+      "id": 0,
+      "node": 0,
+      "type": "TCP",
+      "peer": 1,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 1,
+      "node": 1,
+      "type": "TCPSink",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 2,
+      "node": 1,
+      "type": "UDP",
+      "peer": 3,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 3,
+      "node": 0,
+      "type": "Null",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 4,
+      "node": 0,
+      "type": "UDP",
+      "peer": 5,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 5,
+      "node": 1,
+      "type": "Null",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 6,
+      "node": 0,
+      "type": "Ping",
+      "peer": 7,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 7,
+      "node": 1,
+      "type": "Ping",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    }
+  ],
+  "apps": []
+}

@@ -1,0 +1,31 @@
+Duplicate agent ids.
+Agent 0: TCP cannot connect to Null.
+Agent 0: agent 1 already connects to another agent.
+Agent 1: Null cannot connect to TCP.
+Agent 1: agent 0 already connects to another agent.
+Agent 2: unknown node.
+Agent 2: unknown agent type 'Foo'.
+Agent 2: window must be >= 1.
+Agent 2: max cwnd must be >= 1.
+Agent 2: initial window must be >= 1.
+Agent 2: max burst must be >= 1.
+Agent 2: packet size must be 1..65535.
+Agent 2: TCP tick must be > 0.
+Agent 3: connected to unknown agent 77.
+Agent 4: connected to an agent on the same node.
+Agent 4: agent 5 is used by more than one agent.
+Agent 6: agent 5 is used by more than one agent.
+Agent -1: id must be >= 0.
+Application 1 (FTP): unknown agent.
+Application 2 (FTP): cannot run on a Null agent.
+Application 3 (FTP): cannot run on a UDP agent.
+Application 3 (FTP): need 0 <= start < stop.
+Application 4 (CBR): cannot run on a Ping agent.
+Application 4 (CBR): rate 'x' invalid (e.g. 500k, 1m).
+Application 4 (CBR): packet size must be 1..65535.
+Application 4 (CBR): interval must be > 0.
+Application 4 (CBR): stops after simulation end (5s).
+Application 5 (Pareto): burst and idle times must be > 0.
+Application 5 (Pareto): Pareto shape must be > 1.
+Application 6 (Ping): interval must be > 0.
+Application 7 (Exponential): burst and idle times must be > 0.

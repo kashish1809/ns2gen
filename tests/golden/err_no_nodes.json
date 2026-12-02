@@ -26,5 +26,7 @@
   "nodes": [],
   "links": [],
   "flows": [],
-  "movements": []
+  "movements": [],
+  "agents": [],
+  "apps": []
 }

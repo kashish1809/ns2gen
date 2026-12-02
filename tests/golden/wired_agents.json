@@ -1,0 +1,281 @@
+{
+  "format": 1,
+  "settings": {
+    "mode": "wired",
+    "stop_time": 10,
+    "trace_file": "out.tr",
+    "nam_file": "out.nam",
+    "run_nam": false,
+    "width": 800.0,
+    "height": 600.0,
+    "routing": "AODV",
+    "mac": "Mac/802_11",
+    "prop": "Propagation/TwoRayGround",
+    "ifq": "Queue/DropTail/PriQueue",
+    "ifq_len": 50,
+    "antenna": "Antenna/OmniAntenna",
+    "phy": "Phy/WirelessPhy",
+    "channel": "Channel/WirelessChannel",
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
+  },
+  "nodes": [
+    {
+      "id": 0,
+      "x": 100,
+      "y": 300,
+      "label": ""
+    },
+    {
+      "id": 1,
+      "x": 300,
+      "y": 300,
+      "label": ""
+    },
+    {
+      "id": 2,
+      "x": 500,
+      "y": 300,
+      "label": ""
+    }
+  ],
+  "links": [
+    {
+      "a": 0,
+      "b": 1,
+      "bandwidth": "2Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": true,
+      "queue_limit": null
+    },
+    {
+      "a": 1,
+      "b": 2,
+      "bandwidth": "1Mb",
+      "delay": "20ms",
+      "queue": "CBQ",
+      "duplex": true,
+      "queue_limit": 20
+    }
+  ],
+  "flows": [
+    {
+      "src": 0,
+      "dst": 1,
+      "proto": "UDP",
+      "tcp_variant": "TCP",
+      "app": "CBR",
+      "start": 1,
+      "stop": 2,
+      "packet_size": 1000,
+      "rate": "500k",
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    }
+  ],
+  "movements": [],
+  "agents": [
+    {
+      "id": 0,
+      "node": 0,
+      "type": "TCP/Sack1",
+      "peer": 1,
+      "packet_size": 1460,
+      "window": 30,
+      "max_cwnd": 20,
+      "window_init": 2,
+      "tcp_tick": 0.02,
+      "max_burst": 4
+    },
+    {
+      "id": 1,
+      "node": 2,
+      "type": "TCPSink/Sack1",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 2,
+      "node": 0,
+      "type": "UDP",
+      "peer": 3,
+      "packet_size": 2000,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 3,
+      "node": 2,
+      "type": "Null",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 4,
+      "node": 2,
+      "type": "Ping",
+      "peer": 5,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 5,
+      "node": 0,
+      "type": "Ping",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 6,
+      "node": 1,
+      "type": "TCP/Vegas",
+      "peer": 8,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 8,
+      "node": 0,
+      "type": "TCPSink",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    },
+    {
+      "id": 9,
+      "node": 1,
+      "type": "Null",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null
+    }
+  ],
+  "apps": [
+    {
+      "agent": 0,
+      "type": "FTP",
+      "start": 1,
+      "stop": 9,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 2,
+      "type": "CBR",
+      "start": 1,
+      "stop": 8,
+      "packet_size": 500,
+      "rate": "500k",
+      "interval": 0.01,
+      "random": true,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 2,
+      "type": "Pareto",
+      "start": 2,
+      "stop": 8,
+      "packet_size": 1000,
+      "rate": "64k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.4
+    },
+    {
+      "agent": 4,
+      "type": "Ping",
+      "start": 1,
+      "stop": 9,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": 1.5,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 4,
+      "type": "Ping",
+      "start": 2.25,
+      "stop": 3,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "agent": 6,
+      "type": "Exponential",
+      "start": 1,
+      "stop": 9,
+      "packet_size": 210,
+      "rate": "100k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    }
+  ]
+}
