@@ -19,8 +19,18 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="ns2gen", description="Scenario generator for the ns2 network simulator.")
     p.add_argument("file", nargs="?", help="scene file (.json) to open")
     p.add_argument("--export", metavar="OUT.tcl", help="no GUI: convert FILE to a TCL script and exit")
+    p.add_argument("--analyze", metavar="TRACE.tr", help="no GUI: print packet counts and per-flow stats of an ns2 trace")
     p.add_argument("--version", action="version", version=f"ns2gen {__version__}")
     args = p.parse_args(argv)
+
+    if args.analyze:
+        from .trace import analyze_file
+        try:
+            print(analyze_file(args.analyze), end="")
+        except OSError as e:
+            print(f"ns2gen: {e}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.export:
         if not args.file:

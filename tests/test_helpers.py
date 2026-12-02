@@ -62,3 +62,15 @@ def test_cli_export_invalid(tmp_path):
     r = subprocess.run([sys.executable, "-m", "ns2gen", str(bad), "--export", str(tmp_path / "o.tcl")],
                        cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 1 and "unknown node" in r.stderr
+
+
+def test_cli_analyze(tmp_path):
+    tr = tmp_path / "out.tr"
+    tr.write_text("+ 1 0 1 cbr 500 ------- 2 0.1 1.1 0 7\nr 1.02 0 1 cbr 500 ------- 2 0.1 1.1 0 7\n")
+    r = subprocess.run([sys.executable, "-m", "ns2gen", "--analyze", str(tr)],
+                       cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "flow 2" in r.stdout and "20.00" in r.stdout  # 20 ms delay
+    r = subprocess.run([sys.executable, "-m", "ns2gen", "--analyze", str(tmp_path / "missing.tr")],
+                       cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 1 and "missing.tr" in r.stderr

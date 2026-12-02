@@ -21,6 +21,7 @@ from .model import (
     QUEUE_TYPES, RADIO_80211B, RADIO_PARAMS, ROUTING, TCP_VARIANTS, UDP_APPS, Flow, Link, Movement, Scene,
 )
 from .tclgen import NAM_COLORS, generate, radio_errors, validate
+from .trace import analyze_file
 
 NODE_R = 15
 FLOW_OFFSET = 14
@@ -173,6 +174,7 @@ class App(tk.Tk):
         s.add_command(label="Save wireless preset...", command=self.save_preset)
         s.add_separator()
         s.add_command(label="Run with ns2", accelerator="Ctrl+R", command=self.run_ns)
+        s.add_command(label="Analyze trace file...", command=self.analyze_trace)
         m.add_cascade(label="Simulation", menu=s)
         h = tk.Menu(m, tearoff=0)
         h.add_command(label="About", command=self.about)
@@ -980,7 +982,11 @@ class App(tk.Tk):
                 with open(log, "w") as lf:
                     p = subprocess.run([exe, tcl], cwd=workdir, stdout=lf, stderr=subprocess.STDOUT, timeout=300)
                 with open(log, "r", errors="replace") as lf:
-                    results.put((p.returncode, lf.read()))
+                    out = lf.read()
+                trace = os.path.join(workdir, self.scene.settings.trace_file)
+                if p.returncode == 0 and os.path.isfile(trace):
+                    out += f"\n--- analysis of {self.scene.settings.trace_file}\n{analyze_file(trace)}"
+                results.put((p.returncode, out))
             except subprocess.TimeoutExpired:
                 results.put((-1, "Timed out after 300 s."))
             except OSError as e:
@@ -999,6 +1005,38 @@ class App(tk.Tk):
 
         threading.Thread(target=work, daemon=True).start()
         win.after(200, poll)
+
+    def analyze_trace(self):
+        p = filedialog.askopenfilename(parent=self, title="Analyze ns2 trace file",
+                                       filetypes=[("ns2 trace", "*.tr"), ("All", "*")])
+        if not p:
+            return
+        win = tk.Toplevel(self)
+        win.title(f"Trace analysis: {os.path.basename(p)}")
+        txt = tk.Text(win, width=100, height=30, font="TkFixedFont", wrap="none")
+        txt.pack(fill="both", expand=True)
+        txt.insert("end", f"{p}\n\nreading...\n")
+        results = queue.Queue()
+
+        def work():
+            try:
+                results.put(analyze_file(p))
+            except OSError as e:
+                results.put(f"Cannot read the file: {e}\n")
+
+        def poll():
+            try:
+                text = results.get_nowait()
+            except queue.Empty:
+                if win.winfo_exists():
+                    win.after(100, poll)
+                return
+            if win.winfo_exists():
+                txt.delete("3.0", "end")
+                txt.insert("end", text)
+
+        threading.Thread(target=work, daemon=True).start()
+        win.after(100, poll)
 
     def about(self):
         messagebox.showinfo("About ns2gen", f"ns2gen {__version__}\nScenario generator for the ns2 simulator.\n"

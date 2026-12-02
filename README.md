@@ -31,6 +31,7 @@ No install needed to just try it: `python3 -m ns2gen`.
 ns2gen                              # open GUI
 ns2gen examples/wired-dumbbell.json # open a scene
 ns2gen scene.json --export out.tcl  # no GUI, scene -> TCL
+ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2 trace
 ```
 
 1. **Add Node**: click canvas. **Add Link**: click two nodes.
@@ -58,6 +59,7 @@ ns2gen/model.py     scene dataclasses + JSON
 ns2gen/tclgen.py    validation + TCL generation (pure, tested)
 ns2gen/geometry.py  canvas math
 ns2gen/history.py   undo/redo
+ns2gen/trace.py     ns2 trace analysis (pure, tested)
 ns2gen/gui.py       Tkinter app
 ns2gen/cli.py       entry point
 tests/              pytest

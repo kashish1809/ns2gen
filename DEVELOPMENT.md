@@ -39,6 +39,9 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   - Router trace OFF and MAC trace ON: the trace has MAC lines and no RTR lines.
 - Radio dialog, NSG2 values, and preset save/load were driven from code on a real display.
   A preset with wrong types is rejected and leaves the scene unchanged.
+- Trace analysis checked against real ns2 2.35 traces: delays match ns2's own Ping RTT
+  output (wired 12.26 + 10.26 ms vs 22.5 ms printed; wireless average within 0.02 ms),
+  and CBR sent count matches the interval (1402). A 108k-line trace takes about 0.5 s.
 - Real ns2 found one bug: simplex links were treated as two-way by the validator.
   Fixed. Directed reachability is now checked, and TCP also needs a return path for ACKs.
 
@@ -74,12 +77,21 @@ Done:
   Wireless presets save and load as JSON. The channel is passed with `-channel`.
 - Live validation with precise messages.
 
+Trace analysis (`ns2gen/trace.py`, Python only, not in the Rust port):
+- Packet counts by event, layer, type and node (like NSG2's packet counter).
+- Per flow: sent, received, dropped, loss %, throughput, average one-way delay.
+  Wired flows are keyed by type and source/destination address; wireless flows use
+  agent-level (AGT) lines, so agent trace must be on.
+- `ns2gen --analyze out.tr`, Simulation > Analyze trace file, and appended to the
+  output of Run with ns2.
+
 Not done:
 - Applications: Telnet.
 - LAN nodes, multicast, wired-cum-wireless (base stations), mixed topologies.
 - Error models, link failures (`rtmodel`), custom routing protocol choice for wired
   (`rtproto`), per-link queue parameters (RED thresholds).
-- Energy model, node colour/shape, trace file post-processing.
+- Energy model, node colour/shape.
+- Reading the newer `-t` wireless trace format (`use-newtrace`).
 - Importing an existing `.tcl` file.
 
 ## Known gaps and risks
@@ -106,7 +118,7 @@ Not done:
    - LAN nodes
 3. **Rust GUI** (egui), reusing the Rust core. Keep the Python GUI until parity.
 4. **Packaging**: PKGBUILD for Arch, `.deb`, AppImage, GitHub release binaries.
-5. **Nice to have**: import `.tcl`, trace file summary (throughput, loss), NAM preview,
+5. **Nice to have**: import `.tcl`, NAM preview,
    example gallery, translated UI.
 
 ## Decisions
