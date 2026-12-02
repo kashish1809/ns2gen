@@ -90,6 +90,9 @@ GUI helpers (Python only):
   (View menu toggles). The range is computed from the propagation model and radio values
   the way ns2 decides reception (`ns2gen/radio.py`): 250 m / 550 m carrier sense with ns2
   defaults, 22.5 m with NSG2's 802.11b values. Not shown for Shadowing (random).
+- Zoom (mouse wheel around the cursor, Ctrl+= / Ctrl+- / Ctrl+0 to fit) and panning (Hand
+  tool or middle-button drag). View menu switches for grid, link bandwidth/delay, flow
+  labels, movement paths and node coordinates. View state is not saved in the scene.
 - Wireless movement preview: a time slider and Play button under the canvas move nodes
   along their `setdest` paths (straight line, constant speed, stop on arrival, a later
   move takes over), and the range overlay follows them. Nodes cannot be dragged while

@@ -118,3 +118,18 @@ def test_position_at_follows_setdest():
     x, y = position_at(0, 0, two, 6)                 # 10 m of the 30 m leg
     assert abs(x - 20) < 1e-9 and abs(y - 10) < 1e-9
     assert position_at(5, 5, [], 3) == (5, 5)
+
+
+def test_viewport_zoom_and_pan():
+    from ns2gen.geometry import zoom_offset
+    base = Viewport(500, 400, 700, 600)
+    vp = Viewport(500, 400, 700, 600, zoom=2.0, ox=-40, oy=15)
+    assert abs(vp.scale - 2 * base.scale) < 1e-12
+    x, y = vp.to_world(*vp.to_canvas(123, 321))
+    assert abs(x - 123) < 1e-9 and abs(y - 321) < 1e-9
+    # zooming in around a pixel keeps the same world point under it
+    raw = Viewport(500, 400, 700, 600, zoom=4.0)
+    ox, oy = zoom_offset(vp, 250, 180, raw)
+    after = Viewport(500, 400, 700, 600, zoom=4.0, ox=ox, oy=oy)
+    for a, b in zip(after.to_world(250, 180), vp.to_world(250, 180)):
+        assert abs(a - b) < 1e-9

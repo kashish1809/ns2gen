@@ -11,17 +11,19 @@ Seg = Tuple[float, float, float, float]
 class Viewport:
     """Maps world coordinates (y up, like ns2/nam) to canvas pixels (y down)."""
 
-    def __init__(self, world_w: float, world_h: float, canvas_w: float, canvas_h: float, pad: float = 30):
-        self.ww, self.wh, self.pad = world_w, world_h, pad
+    def __init__(self, world_w: float, world_h: float, canvas_w: float, canvas_h: float, pad: float = 30,
+                 zoom: float = 1.0, ox: float = 0.0, oy: float = 0.0):
+        """zoom multiplies the fit-to-canvas scale; (ox, oy) shifts the picture in pixels."""
+        self.ww, self.wh, self.pad, self.ox, self.oy = world_w, world_h, pad, ox, oy
         sx = (canvas_w - 2 * pad) / world_w if world_w > 0 else 1.0
         sy = (canvas_h - 2 * pad) / world_h if world_h > 0 else 1.0
-        self.scale = max(min(sx, sy), 0.01)
+        self.scale = max(min(sx, sy), 0.01) * zoom
 
     def to_canvas(self, x: float, y: float) -> Tuple[float, float]:
-        return self.pad + x * self.scale, self.pad + (self.wh - y) * self.scale
+        return self.pad + x * self.scale + self.ox, self.pad + (self.wh - y) * self.scale + self.oy
 
     def to_world(self, cx: float, cy: float) -> Tuple[float, float]:
-        return (cx - self.pad) / self.scale, self.wh - (cy - self.pad) / self.scale
+        return (cx - self.pad - self.ox) / self.scale, self.wh - (cy - self.pad - self.oy) / self.scale
 
     def clamp(self, x: float, y: float) -> Tuple[float, float]:
         return min(max(x, 0.0), self.ww), min(max(y, 0.0), self.wh)
@@ -105,3 +107,10 @@ def position_at(x0: float, y0: float, moves, t: float) -> Tuple[float, float]:
         frac = min(1.0, speed * (min(t, end) - mt) / d)
         x, y = x + (tx - x) * frac, y + (ty - y) * frac
     return x, y
+
+
+def zoom_offset(vp: Viewport, cx: float, cy: float, new: Viewport) -> Tuple[float, float]:
+    """Offset for `new` (built with ox=oy=0) that keeps the world point under the
+    canvas pixel (cx, cy) in `vp` at the same pixel after zooming."""
+    px, py = new.to_canvas(*vp.to_world(cx, cy))
+    return cx - px, cy - py

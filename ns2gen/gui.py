@@ -15,7 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import __version__
 from .geometry import (PATTERNS, Viewport, dist_point_segment, nice_step, offset_segment, place_nodes,
-                       position_at, trim_segment)
+                       position_at, trim_segment, zoom_offset)
 from .history import History
 from .model import (
     ANTENNAS, CHANNELS, IFQ_TYPES, LL_TYPES, MAC_TYPES, PHY_TYPES, PROP_MODELS,
@@ -30,6 +30,7 @@ FLOW_OFFSET = 14
 HIT_PX = 6
 TOOLS = [
     ("select", "Select / Move"),
+    ("pan", "Hand / Pan"),
     ("node", "Add Node"),
     ("link", "Add Link"),
     ("tcp", "TCP Flow (FTP)"),
@@ -39,6 +40,7 @@ TOOLS = [
 ]
 TOOL_HINTS = {
     "select": "Click to select, drag nodes to move. Delete key removes selection.",
+    "pan": "Drag to move the view. Mouse wheel zooms; Ctrl+0 fits the topology.",
     "node": "Click on the canvas to add a node.",
     "link": "Click two nodes to connect them.",
     "tcp": "Click source node, then destination node.",
@@ -46,7 +48,7 @@ TOOL_HINTS = {
     "ping": "Click source node, then destination node.",
     "delete": "Click a node, link or flow to delete it.",
 }
-TOOL_CURSORS = {"select": "arrow", "node": "crosshair", "link": "crosshair",
+TOOL_CURSORS = {"select": "arrow", "pan": "fleur", "node": "crosshair", "link": "crosshair",
                 "tcp": "crosshair", "udp": "crosshair", "ping": "crosshair", "delete": "X_cursor"}
 DEFAULT_SIZE = {"wired": (800.0, 600.0), "wireless": (500.0, 500.0)}
 
@@ -143,6 +145,11 @@ class App(tk.Tk):
         self.show_range = tk.BooleanVar(value=True)         # wireless only, display only
         self.show_connectivity = tk.BooleanVar(value=True)
         self.preview_t = tk.DoubleVar(value=0.0)            # wireless movement preview time
+        # view only, not saved: zoom factor over fit-to-window, pan offset in pixels
+        self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0
+        self._pan_from = None
+        self.show = {k: tk.BooleanVar(value=k != "coords")
+                     for k in ("grid", "link_labels", "flow_labels", "paths", "coords")}
         self.playing = False
 
         self._build_menu()
@@ -178,6 +185,15 @@ class App(tk.Tk):
         v.add_checkbutton(label="Show radio range (wireless)", variable=self.show_range, command=self.redraw)
         v.add_checkbutton(label="Show connectivity (wireless)", variable=self.show_connectivity,
                           command=self.redraw)
+        v.add_separator()
+        for key, label in (("grid", "Grid"), ("link_labels", "Link bandwidth and delay"),
+                           ("flow_labels", "Flow labels"), ("paths", "Movement paths (wireless)"),
+                           ("coords", "Node coordinates")):
+            v.add_checkbutton(label=label, variable=self.show[key], command=self.redraw)
+        v.add_separator()
+        v.add_command(label="Zoom in", accelerator="Ctrl+=", command=lambda: self.zoom_by(1.25))
+        v.add_command(label="Zoom out", accelerator="Ctrl+-", command=lambda: self.zoom_by(0.8))
+        v.add_command(label="Fit topology", accelerator="Ctrl+0", command=self.fit_view)
         m.add_cascade(label="View", menu=v)
         s = tk.Menu(m, tearoff=0)
         s.add_command(label="Simulation settings...", accelerator="Ctrl+,", command=self.edit_settings)
@@ -260,6 +276,12 @@ class App(tk.Tk):
         c.bind("<Delete>", lambda e: self.delete_selection())
         c.bind("<BackSpace>", lambda e: self.delete_selection())
         c.bind("<Escape>", lambda e: self.cancel_pending())
+        c.bind("<Button-2>", self.pan_start)                       # middle button pans with any tool
+        c.bind("<B2-Motion>", self.pan_move)
+        c.bind("<ButtonRelease-2>", lambda e: self.pan_end())
+        c.bind("<Button-4>", lambda e: self.zoom_by(1.25, e.x, e.y))  # X11 wheel
+        c.bind("<Button-5>", lambda e: self.zoom_by(0.8, e.x, e.y))
+        c.bind("<MouseWheel>", lambda e: self.zoom_by(1.25 if e.delta > 0 else 0.8, e.x, e.y))
 
     def _bind_keys(self):
         for seq, fn in (
@@ -267,6 +289,8 @@ class App(tk.Tk):
             ("<Control-e>", self.export_tcl), ("<Control-q>", self.quit_app),
             ("<Control-z>", self.undo), ("<Control-y>", self.redo),
             ("<Control-r>", self.run_ns), ("<Control-comma>", self.edit_settings),
+            ("<Control-equal>", lambda: self.zoom_by(1.25)), ("<Control-plus>", lambda: self.zoom_by(1.25)),
+            ("<Control-minus>", lambda: self.zoom_by(0.8)), ("<Control-0>", self.fit_view),
         ):
             self.bind(seq, lambda e, fn=fn: fn())
 
@@ -302,6 +326,7 @@ class App(tk.Tk):
         self.sync_props()
 
     def refresh_all(self):
+        self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0  # new file or settings: fit the topology
         self.update_title()
         self.update_tools()
         self.redraw()
@@ -347,21 +372,22 @@ class App(tk.Tk):
         w, h = c.winfo_width(), c.winfo_height()
         sc = self.scene
         s = sc.settings
-        self.vp = vp = Viewport(s.width, s.height, max(w, 100), max(h, 100))
+        self.vp = vp = self.make_viewport(self.zoom, self.ox, self.oy)
         x0, y0 = vp.to_canvas(0, s.height)
         x1, y1 = vp.to_canvas(s.width, 0)
         c.create_rectangle(x0, y0, x1, y1, outline="#bbbbbb", fill="#fafafa")
         step = nice_step(vp.scale)
-        gx = step
-        while gx < s.width:
-            px, _ = vp.to_canvas(gx, 0)
-            c.create_line(px, y0, px, y1, fill="#eeeeee")
-            gx += step
-        gy = step
-        while gy < s.height:
-            _, py = vp.to_canvas(0, gy)
-            c.create_line(x0, py, x1, py, fill="#eeeeee")
-            gy += step
+        if self.show["grid"].get():
+            gx = step
+            while gx < s.width:
+                px, _ = vp.to_canvas(gx, 0)
+                c.create_line(px, y0, px, y1, fill="#eeeeee")
+                gx += step
+            gy = step
+            while gy < s.height:
+                _, py = vp.to_canvas(0, gy)
+                c.create_line(x0, py, x1, py, fill="#eeeeee")
+                gy += step
         info = f"{s.width:g} x {s.height:g}  (grid {step:g})"
         rng = ranges(s) if s.mode == "wireless" else None
         if rng:
@@ -386,13 +412,14 @@ class App(tk.Tk):
                 c.create_line(ax, ay, bx, by, width=4 if selected else 2,
                               fill="#1565c0" if selected else "#555555",
                               arrow=None if l.duplex else "last")
-                c.create_text((ax + bx) / 2, (ay + by) / 2 - 10,
-                              text=f"{l.bandwidth}, {l.delay}", fill="#333333")
+                if self.show["link_labels"].get():
+                    c.create_text((ax + bx) / 2, (ay + by) / 2 - 10,
+                                  text=f"{l.bandwidth}, {l.delay}", fill="#333333")
                 self.hit_links.append((l, (ax, ay, bx, by)))
         else:
             if rng:
                 self.draw_range(rng[0], pos)
-            for n in sc.nodes:
+            for n in (sc.nodes if self.show["paths"].get() else []):
                 pts = [vp.to_canvas(n.x, n.y)]
                 for m in sorted((m for m in sc.movements if m.node == n.id), key=lambda m: m.time):
                     pts.append(vp.to_canvas(m.x, m.y))
@@ -418,8 +445,9 @@ class App(tk.Tk):
             selected = self.sel is not None and self.sel[1] is f
             color = NAM_COLORS[i % len(NAM_COLORS)].lower()
             c.create_line(*seg, dash=(6, 3), width=3 if selected else 2, fill=color, arrow="last")
-            c.create_text((seg[0] + seg[2]) / 2, (seg[1] + seg[3]) / 2 - 8, fill=color,
-                          text="Ping" if f.proto == "Ping" else f"{f.proto}/{f.app}")
+            if self.show["flow_labels"].get():
+                c.create_text((seg[0] + seg[2]) / 2, (seg[1] + seg[3]) / 2 - 8, fill=color,
+                              text="Ping" if f.proto == "Ping" else f"{f.proto}/{f.app}")
             self.hit_flows.append((f, seg))
 
         for n in sc.nodes:
@@ -429,8 +457,47 @@ class App(tk.Tk):
             c.create_oval(cx - NODE_R, cy - NODE_R, cx + NODE_R, cy + NODE_R, fill=fill,
                           outline="#1565c0" if selected else "#333333", width=3 if selected else 1)
             c.create_text(cx, cy, text=str(n.id), font=self.font_bold)
-            if n.label:
-                c.create_text(cx, cy + NODE_R + 9, text=n.label)
+            below = [n.label] if n.label else []
+            if self.show["coords"].get():
+                wx, wy = self.world_pos(n)
+                below.append(f"({wx:g}, {wy:g})" if not self.previewing() else f"({wx:.1f}, {wy:.1f})")
+            if below:
+                c.create_text(cx, cy + NODE_R + 4, anchor="n", text="\n".join(below))
+
+    # ------------------------------------------------------- zoom and pan
+    def make_viewport(self, zoom, ox, oy):
+        s = self.scene.settings
+        return Viewport(s.width, s.height, max(self.canvas.winfo_width(), 100),
+                        max(self.canvas.winfo_height(), 100), zoom=zoom, ox=ox, oy=oy)
+
+    def zoom_by(self, factor, cx=None, cy=None):
+        """Zoom around canvas pixel (cx, cy), the canvas centre by default."""
+        if self.vp is None:
+            return
+        if cx is None:
+            cx, cy = self.canvas.winfo_width() / 2, self.canvas.winfo_height() / 2
+        zoom = min(max(self.zoom * factor, 0.25), 40.0)
+        self.ox, self.oy = zoom_offset(self.vp, cx, cy, self.make_viewport(zoom, 0, 0))
+        self.zoom = zoom
+        self.redraw()
+
+    def fit_view(self):
+        self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0
+        self.redraw()
+
+    def pan_start(self, e):
+        self._pan_from = (e.x, e.y)
+
+    def pan_move(self, e):
+        if self._pan_from is None:
+            return
+        self.ox += e.x - self._pan_from[0]
+        self.oy += e.y - self._pan_from[1]
+        self._pan_from = (e.x, e.y)
+        self.redraw()
+
+    def pan_end(self):
+        self._pan_from = None
 
     # ------------------------------------------------- movement preview
     def previewing(self) -> bool:
@@ -551,8 +618,11 @@ class App(tk.Tk):
         self.canvas.focus_set()
         if self.vp is None:
             return
-        hit = self.hit(e.x, e.y)
         t = self.tool.get()
+        if t == "pan":
+            self.pan_start(e)
+            return
+        hit = self.hit(e.x, e.y)
         if t == "select":
             self.set_sel(hit)
             if hit and hit[0] == "node" and self.previewing():
@@ -580,6 +650,9 @@ class App(tk.Tk):
                 self.delete_object(hit)
 
     def on_drag(self, e):
+        if self._pan_from is not None:
+            self.pan_move(e)
+            return
         if self.drag_node is None or self.vp is None:
             return
         if self._drag_snap is not None:
@@ -590,6 +663,7 @@ class App(tk.Tk):
         self.changed()
 
     def on_release(self, e):
+        self.pan_end()
         self.drag_node = None
         self._drag_snap = None
 
