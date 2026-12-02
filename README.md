@@ -60,6 +60,7 @@ ns2gen/tclgen.py    validation + TCL generation (pure, tested)
 ns2gen/geometry.py  canvas math
 ns2gen/history.py   undo/redo
 ns2gen/trace.py     ns2 trace analysis (pure, tested)
+ns2gen/radio.py     wireless range from radio settings (pure, tested)
 ns2gen/gui.py       Tkinter app
 ns2gen/cli.py       entry point
 tests/              pytest

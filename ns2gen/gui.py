@@ -14,13 +14,14 @@ import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 from . import __version__
-from .geometry import Viewport, dist_point_segment, nice_step, offset_segment, trim_segment
+from .geometry import PATTERNS, Viewport, dist_point_segment, nice_step, offset_segment, place_nodes, trim_segment
 from .history import History
 from .model import (
     ANTENNAS, CHANNELS, IFQ_TYPES, LL_TYPES, MAC_TYPES, PHY_TYPES, PROP_MODELS,
     QUEUE_TYPES, RADIO_80211B, RADIO_PARAMS, ROUTING, TCP_VARIANTS, UDP_APPS, Flow, Link, Movement, Scene,
 )
 from .tclgen import NAM_COLORS, generate, radio_errors, validate
+from .radio import ranges
 from .trace import analyze_file
 
 NODE_R = 15
@@ -138,6 +139,8 @@ class App(tk.Tk):
         self.hit_links = []
         self.hit_flows = []
         self.prop_refresh = []
+        self.show_range = tk.BooleanVar(value=True)         # wireless only, display only
+        self.show_connectivity = tk.BooleanVar(value=True)
 
         self._build_menu()
         self._build_ui()
@@ -165,7 +168,14 @@ class App(tk.Tk):
         e.add_command(label="Redo", accelerator="Ctrl+Y", command=self.redo)
         e.add_separator()
         e.add_command(label="Delete selection", accelerator="Del", command=self.delete_selection)
+        e.add_separator()
+        e.add_command(label="Add nodes (chain, grid, random)...", command=self.add_nodes)
         m.add_cascade(label="Edit", menu=e)
+        v = tk.Menu(m, tearoff=0)
+        v.add_checkbutton(label="Show radio range (wireless)", variable=self.show_range, command=self.redraw)
+        v.add_checkbutton(label="Show connectivity (wireless)", variable=self.show_connectivity,
+                          command=self.redraw)
+        m.add_cascade(label="View", menu=v)
         s = tk.Menu(m, tearoff=0)
         s.add_command(label="Simulation settings...", accelerator="Ctrl+,", command=self.edit_settings)
         s.add_command(label="Wireless radio and traces...", command=self.edit_radio)
@@ -197,6 +207,7 @@ class App(tk.Tk):
                                  command=self.on_tool_change, style="Toolbutton")
             rb.pack(fill="x", pady=2, ipadx=4, ipady=3)
             self.tool_buttons[key] = rb
+        ttk.Button(tb, text="Add Nodes...", command=self.add_nodes).pack(fill="x", pady=2)
         ttk.Separator(tb).pack(fill="x", pady=8)
         ttk.Button(tb, text="Settings...", command=self.edit_settings).pack(fill="x", pady=2)
         ttk.Button(tb, text="Export TCL...", command=self.export_tcl).pack(fill="x", pady=2)
@@ -338,8 +349,13 @@ class App(tk.Tk):
             _, py = vp.to_canvas(0, gy)
             c.create_line(x0, py, x1, py, fill="#eeeeee")
             gy += step
-        c.create_text(x1 - 4, y1 + 12, anchor="e", fill="#888888",
-                      text=f"{s.width:g} x {s.height:g}  (grid {step:g})")
+        info = f"{s.width:g} x {s.height:g}  (grid {step:g})"
+        rng = ranges(s) if s.mode == "wireless" else None
+        if rng:
+            info += f"   range {rng[0]:.1f} m, carrier sense {rng[1]:.1f} m"
+        elif s.mode == "wireless":
+            info += "   range: not shown for this propagation model or radio values"
+        c.create_text(x1 - 4, y1 + 12, anchor="e", fill="#888888", text=info)
 
         self.hit_links = []
         self.hit_flows = []
@@ -360,6 +376,8 @@ class App(tk.Tk):
                               text=f"{l.bandwidth}, {l.delay}", fill="#333333")
                 self.hit_links.append((l, (ax, ay, bx, by)))
         else:
+            if rng:
+                self.draw_range(rng[0], pos)
             for n in sc.nodes:
                 pts = [pos[n.id]]
                 for m in sorted((m for m in sc.movements if m.node == n.id), key=lambda m: m.time):
@@ -399,6 +417,59 @@ class App(tk.Tk):
             c.create_text(cx, cy, text=str(n.id), font=self.font_bold)
             if n.label:
                 c.create_text(cx, cy + NODE_R + 9, text=n.label)
+
+    def draw_range(self, r: float, pos):
+        """Range circles and in-range pairs at the nodes' start positions (display only)."""
+        c, vp, nodes = self.canvas, self.vp, self.scene.nodes
+        if self.show_connectivity.get():
+            for i, a in enumerate(nodes):
+                for b in nodes[i + 1:]:
+                    if (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= r * r:
+                        c.create_line(*pos[a.id], *pos[b.id], fill="#81c784", width=2)
+        if self.show_range.get():
+            rp = r * vp.scale
+            for n in nodes:
+                cx, cy = pos[n.id]
+                c.create_oval(cx - rp, cy - rp, cx + rp, cy + rp, outline="#a5d6a7", dash=(4, 4))
+
+    def add_nodes(self):
+        s = self.scene.settings
+        rng = ranges(s) if s.mode == "wireless" else None
+        step = round(rng[0] * 0.8, 1) if rng else round(s.width / 10, 1)  # wireless: chain stays connected
+        fields = [("pattern", "Pattern", "combo", "Horizontal chain", PATTERNS),
+                  ("count", "Number of nodes", "entry", "5", None),
+                  ("x0", "Start X", "entry", fmt(round(s.width * 0.1, 1)), None),
+                  ("y0", "Start Y", "entry", fmt(round(s.height * 0.1, 1)), None),
+                  ("dx", "Spacing X", "entry", fmt(step), None),
+                  ("dy", "Spacing Y", "entry", fmt(step), None),
+                  ("cols", "Columns (grid)", "entry", "3", None)]
+
+        def positions(v):
+            return place_nodes(v["pattern"], int(v["count"]), float(v["x0"]), float(v["y0"]),
+                               float(v["dx"]), float(v["dy"]), int(v["cols"]), s.width, s.height)
+
+        def check(v):
+            try:
+                int(v["count"]), int(v["cols"]), [float(v[k]) for k in ("x0", "y0", "dx", "dy")]
+            except ValueError:
+                return "Count and columns must be whole numbers; the rest must be numbers."
+            try:
+                pts = positions(v)
+            except ValueError as e:
+                return str(e)
+            if len(pts) > 500:
+                return "Add at most 500 nodes at once."
+            if any(not (0 <= x <= s.width and 0 <= y <= s.height) for x, y in pts):
+                return f"Some nodes would fall outside the {s.width:g} x {s.height:g} topology."
+            return None
+
+        r = ask_form(self, "Add nodes", fields, check)
+        if not r:
+            return
+        self.push()
+        for x, y in positions(r):
+            self.scene.add_node(x, y)
+        self.changed()
 
     def hit(self, cx, cy):
         for n in reversed(self.scene.nodes):

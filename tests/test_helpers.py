@@ -74,3 +74,33 @@ def test_cli_analyze(tmp_path):
     r = subprocess.run([sys.executable, "-m", "ns2gen", "--analyze", str(tmp_path / "missing.tr")],
                        cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 1 and "missing.tr" in r.stderr
+
+
+def test_place_nodes_patterns():
+    from ns2gen.geometry import place_nodes
+    assert place_nodes("Horizontal chain", 3, 10, 20, 50, 99) == [(10, 20), (60, 20), (110, 20)]
+    assert place_nodes("Vertical chain", 2, 10, 20, 99, 30) == [(10, 20), (10, 50)]
+    assert place_nodes("Grid", 5, 0, 0, 10, 20, cols=2) == [(0, 0), (10, 0), (0, 20), (10, 20), (0, 40)]
+    pts = place_nodes("Random", 50, 0, 0, 0, 0, width=300, height=200, seed=1)
+    assert len(pts) == 50 and all(0 <= x <= 300 and 0 <= y <= 200 for x, y in pts)
+    assert pts == place_nodes("Random", 50, 0, 0, 0, 0, width=300, height=200, seed=1)
+    for bad in (("Grid", 3, 0), ("Horizontal chain", 0, 1), ("Spiral", 3, 1)):
+        try:
+            place_nodes(bad[0], bad[1], 0, 0, 1, 1, cols=bad[2])
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+
+
+def test_radio_ranges():
+    from ns2gen.model import Settings, RADIO_80211B
+    from ns2gen.radio import ranges
+    s = Settings(mode="wireless")
+    tx, cs = ranges(s)
+    assert abs(tx - 250) < 0.1 and abs(cs - 550) < 0.1   # ns2's documented defaults
+    s.radio = dict(RADIO_80211B)
+    assert abs(ranges(s)[0] - 22.5) < 0.1                 # NSG2's stated 22.5 m
+    s.radio = {"Pt_": "abc"}
+    assert ranges(s) is None
+    s.radio, s.prop = {}, "Propagation/Shadowing"
+    assert ranges(s) is None

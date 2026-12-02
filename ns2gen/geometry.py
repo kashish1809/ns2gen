@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import math
-from typing import Tuple
+import random
+from typing import List, Optional, Tuple
 
 Seg = Tuple[float, float, float, float]
 
@@ -61,3 +62,27 @@ def nice_step(scale: float, min_px: float = 40.0) -> float:
         if step * scale >= min_px:
             return float(step)
     return 10000.0
+
+
+PATTERNS = ["Horizontal chain", "Vertical chain", "Grid", "Random"]
+
+
+def place_nodes(pattern: str, count: int, x0: float, y0: float, dx: float, dy: float,
+                cols: int = 1, width: float = 0.0, height: float = 0.0,
+                seed: Optional[int] = None) -> List[Tuple[float, float]]:
+    """World positions for `count` new nodes. Chains and grids start at (x0, y0) and grow
+    right and up by dx/dy; Random spreads them over the width x height topology."""
+    if count < 1:
+        raise ValueError("Number of nodes must be at least 1.")
+    if pattern == "Horizontal chain":
+        return [(x0 + i * dx, y0) for i in range(count)]
+    if pattern == "Vertical chain":
+        return [(x0, y0 + i * dy) for i in range(count)]
+    if pattern == "Grid":
+        if cols < 1:
+            raise ValueError("Columns must be at least 1.")
+        return [(x0 + (i % cols) * dx, y0 + (i // cols) * dy) for i in range(count)]
+    if pattern == "Random":
+        rng = random.Random(seed)
+        return [(round(rng.uniform(0, width), 1), round(rng.uniform(0, height), 1)) for _ in range(count)]
+    raise ValueError(f"Unknown pattern '{pattern}'.")

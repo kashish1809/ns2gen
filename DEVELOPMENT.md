@@ -39,6 +39,9 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   - Router trace OFF and MAC trace ON: the trace has MAC lines and no RTR lines.
 - Radio dialog, NSG2 values, and preset save/load were driven from code on a real display.
   A preset with wrong types is rejected and leaves the scene unchanged.
+- Radio range: ns2 defaults give 250.0 m and 550.0 m, ns2's documented values. NSG2 values
+  give 22.5 m, consistent with the `wireless_radio` ns2 run (18 m and 15 m hops work,
+  31.6 m does not).
 - Trace analysis checked against real ns2 2.35 traces: delays match ns2's own Ping RTT
   output (wired 12.26 + 10.26 ms vs 22.5 ms printed; wireless average within 0.02 ms),
   and CBR sent count matches the interval (1402). A 108k-line trace takes about 0.5 s.
@@ -76,6 +79,15 @@ Done:
   fills NSG2's 802.11b values). Agent, router, MAC and movement trace switches.
   Wireless presets save and load as JSON. The channel is passed with `-channel`.
 - Live validation with precise messages.
+
+GUI helpers (Python only):
+- Add nodes as a horizontal or vertical chain, a grid, or at random (Edit menu and toolbar).
+  In wireless mode the default spacing is 80% of the radio range, so a chain stays connected.
+- Wireless canvas shows each node's transmission range and lines between nodes in range
+  (View menu toggles). The range is computed from the propagation model and radio values
+  the way ns2 decides reception (`ns2gen/radio.py`): 250 m / 550 m carrier sense with ns2
+  defaults, 22.5 m with NSG2's 802.11b values. Not shown for Shadowing (random).
+  It uses start positions only, not positions after movements.
 
 Trace analysis (`ns2gen/trace.py`, Python only, not in the Rust port):
 - Packet counts by event, layer, type and node (like NSG2's packet counter).
