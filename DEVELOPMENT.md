@@ -39,6 +39,8 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   - Router trace OFF and MAC trace ON: the trace has MAC lines and no RTR lines.
 - Radio dialog, NSG2 values, and preset save/load were driven from code on a real display.
   A preset with wrong types is rejected and leaves the scene unchanged.
+- `nam-end-wireless`: all four wireless golden scenes ran in ns2 2.35 with exit 0; the nam
+  file gains a final `W -t <stop>` line, so nam's timeline reaches the stop time.
 - Radio range: ns2 defaults give 250.0 m and 550.0 m, ns2's documented values. NSG2 values
   give 22.5 m, consistent with the `wireless_radio` ns2 run (18 m and 15 m hops work,
   31.6 m does not).
@@ -73,7 +75,8 @@ Done:
 - TCP options: `packetSize_`, `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_` (written
   only when set). CBR options: `interval_` (replaces `rate_`), `random_`.
 - Wireless: `node-config` (AODV, DSDV, DSR, TORA; 802.11 or simple MAC; three propagation
-  models), flat grid topography, node positions, `setdest` movements.
+  models), flat grid topography, node positions, `setdest` movements,
+  `nam-end-wireless` at the stop time.
 - Wireless radio: optional `Gt_`, `Gr_`, `L_`, `freq_`, `bandwidth_`, `Pt_`, `CPThresh_`,
   `CSThresh_`, `RXThresh_`, `dataRate_`, `basicRate_` (written only when set; one click
   fills NSG2's 802.11b values). Agent, router, MAC and movement trace switches.
@@ -87,7 +90,10 @@ GUI helpers (Python only):
   (View menu toggles). The range is computed from the propagation model and radio values
   the way ns2 decides reception (`ns2gen/radio.py`): 250 m / 550 m carrier sense with ns2
   defaults, 22.5 m with NSG2's 802.11b values. Not shown for Shadowing (random).
-  It uses start positions only, not positions after movements.
+- Wireless movement preview: a time slider and Play button under the canvas move nodes
+  along their `setdest` paths (straight line, constant speed, stop on arrival, a later
+  move takes over), and the range overlay follows them. Nodes cannot be dragged while
+  the slider is above 0. The motion math is unit-tested, not compared with ns2 itself.
 
 Trace analysis (`ns2gen/trace.py`, Python only, not in the Rust port):
 - Packet counts by event, layer, type and node (like NSG2's packet counter).

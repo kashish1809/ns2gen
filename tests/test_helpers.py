@@ -104,3 +104,17 @@ def test_radio_ranges():
     assert ranges(s) is None
     s.radio, s.prop = {}, "Propagation/Shadowing"
     assert ranges(s) is None
+
+
+def test_position_at_follows_setdest():
+    from ns2gen.geometry import position_at
+    moves = [(2, 100, 0, 10)]                       # leave at t=2, 10 m/s, 100 m away
+    assert position_at(0, 0, moves, 1) == (0, 0)     # not moving yet
+    assert position_at(0, 0, moves, 7) == (50, 0)    # halfway after 5 s
+    assert position_at(0, 0, moves, 99) == (100, 0)  # stops on arrival
+    # second move at t=4 takes over from (20, 0) and heads up
+    two = [(4, 20, 30, 5), (2, 100, 0, 10)]
+    assert position_at(0, 0, two, 4) == (20, 0)
+    x, y = position_at(0, 0, two, 6)                 # 10 m of the 30 m leg
+    assert abs(x - 20) < 1e-9 and abs(y - 10) < 1e-9
+    assert position_at(5, 5, [], 3) == (5, 5)

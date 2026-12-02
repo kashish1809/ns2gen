@@ -594,6 +594,7 @@ fn wireless(scene: &Scene) -> String {
     push_all(&mut l, &[
         "for {set i 0} {$i < $val(nn)} {incr i} {",
         "    $ns at $val(stop) \"$node_($i) reset\"", "}",
+        "$ns at $val(stop) \"$ns nam-end-wireless $val(stop)\"",
         "$ns at $val(stop) \"finish\"", "puts \"Starting simulation...\"", "$ns run", "",
     ]);
     l.join("\n")

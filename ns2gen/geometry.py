@@ -86,3 +86,22 @@ def place_nodes(pattern: str, count: int, x0: float, y0: float, dx: float, dy: f
         rng = random.Random(seed)
         return [(round(rng.uniform(0, width), 1), round(rng.uniform(0, height), 1)) for _ in range(count)]
     raise ValueError(f"Unknown pattern '{pattern}'.")
+
+
+def position_at(x0: float, y0: float, moves, t: float) -> Tuple[float, float]:
+    """Where a node is at time t, given its start position and its setdest moves as
+    (time, x, y, speed) tuples. Like ns2: a move heads in a straight line toward its
+    target at constant speed, stops on arrival, and a later move takes over from
+    wherever the node is at that time."""
+    x, y = x0, y0
+    ordered = sorted(moves, key=lambda m: m[0])  # stable, like the generated script
+    for i, (mt, tx, ty, speed) in enumerate(ordered):
+        if mt > t:
+            break
+        end = ordered[i + 1][0] if i + 1 < len(ordered) else math.inf
+        d = math.hypot(tx - x, ty - y)
+        if d == 0 or speed <= 0:
+            continue
+        frac = min(1.0, speed * (min(t, end) - mt) / d)
+        x, y = x + (tx - x) * frac, y + (ty - y) * frac
+    return x, y

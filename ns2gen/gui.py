@@ -14,7 +14,8 @@ import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 from . import __version__
-from .geometry import PATTERNS, Viewport, dist_point_segment, nice_step, offset_segment, place_nodes, trim_segment
+from .geometry import (PATTERNS, Viewport, dist_point_segment, nice_step, offset_segment, place_nodes,
+                       position_at, trim_segment)
 from .history import History
 from .model import (
     ANTENNAS, CHANNELS, IFQ_TYPES, LL_TYPES, MAC_TYPES, PHY_TYPES, PROP_MODELS,
@@ -141,6 +142,8 @@ class App(tk.Tk):
         self.prop_refresh = []
         self.show_range = tk.BooleanVar(value=True)         # wireless only, display only
         self.show_connectivity = tk.BooleanVar(value=True)
+        self.preview_t = tk.DoubleVar(value=0.0)            # wireless movement preview time
+        self.playing = False
 
         self._build_menu()
         self._build_ui()
@@ -216,8 +219,18 @@ class App(tk.Tk):
         pw = ttk.PanedWindow(root, orient="horizontal")
         pw.pack(side="left", fill="both", expand=True)
 
-        self.canvas = tk.Canvas(pw, bg="white", highlightthickness=0)
-        pw.add(self.canvas, weight=3)
+        left = ttk.Frame(pw)
+        pw.add(left, weight=3)
+        self.timebar = ttk.Frame(left, padding=(4, 2))
+        self.play_btn = ttk.Button(self.timebar, text="Play", width=6, command=self.toggle_play)
+        self.play_btn.pack(side="left")
+        self.time_scale = ttk.Scale(self.timebar, from_=0, to=5, variable=self.preview_t,
+                                    command=lambda _v: self.redraw())
+        self.time_scale.pack(side="left", fill="x", expand=True, padx=6)
+        self.time_label = ttk.Label(self.timebar, width=14)
+        self.time_label.pack(side="left")
+        self.canvas = tk.Canvas(left, bg="white", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
 
         side = ttk.PanedWindow(pw, orient="vertical")
         pw.add(side, weight=2)
@@ -360,7 +373,8 @@ class App(tk.Tk):
         self.hit_links = []
         self.hit_flows = []
         wired = s.mode == "wired"
-        pos = {n.id: vp.to_canvas(n.x, n.y) for n in sc.nodes}
+        self.update_timebar()
+        pos = {n.id: vp.to_canvas(*self.world_pos(n)) for n in sc.nodes}
 
         if wired:
             for l in sc.links:
@@ -379,7 +393,7 @@ class App(tk.Tk):
             if rng:
                 self.draw_range(rng[0], pos)
             for n in sc.nodes:
-                pts = [pos[n.id]]
+                pts = [vp.to_canvas(n.x, n.y)]
                 for m in sorted((m for m in sc.movements if m.node == n.id), key=lambda m: m.time):
                     pts.append(vp.to_canvas(m.x, m.y))
                     mx, my = pts[-1]
@@ -418,13 +432,61 @@ class App(tk.Tk):
             if n.label:
                 c.create_text(cx, cy + NODE_R + 9, text=n.label)
 
+    # ------------------------------------------------- movement preview
+    def previewing(self) -> bool:
+        return self.scene.settings.mode == "wireless" and self.preview_t.get() > 0
+
+    def world_pos(self, n):
+        """Node position at the preview time (start position when not previewing)."""
+        if not self.previewing():
+            return n.x, n.y
+        moves = [(m.time, m.x, m.y, m.speed) for m in self.scene.movements if m.node == n.id]
+        return position_at(n.x, n.y, moves, self.preview_t.get())
+
+    def update_timebar(self):
+        s = self.scene.settings
+        if s.mode != "wireless":
+            self.timebar.pack_forget()
+            self.playing = False
+            return
+        if not self.timebar.winfo_manager():  # pack once; repacking would re-trigger <Configure>
+            self.timebar.pack(side="bottom", fill="x", before=self.canvas)
+        stop = max(s.stop_time, 0.001)
+        self.time_scale.configure(to=stop)
+        if self.preview_t.get() > stop:
+            self.preview_t.set(stop)
+        self.time_label.configure(text=f"t = {self.preview_t.get():.2f} s")
+        self.play_btn.configure(text="Pause" if self.playing else "Play")
+
+    def toggle_play(self):
+        self.playing = not self.playing
+        if self.playing and self.preview_t.get() >= self.scene.settings.stop_time:
+            self.preview_t.set(0.0)
+        self.redraw()
+        if self.playing:
+            self.after(50, self.play_tick)
+
+    def play_tick(self):
+        if not self.playing:
+            return
+        stop = self.scene.settings.stop_time
+        t = min(self.preview_t.get() + stop / 200, stop)  # whole run plays in about 10 s
+        self.preview_t.set(t)
+        if t >= stop:
+            self.playing = False
+        self.redraw()
+        if self.playing:
+            self.after(50, self.play_tick)
+
     def draw_range(self, r: float, pos):
-        """Range circles and in-range pairs at the nodes' start positions (display only)."""
+        """Range circles and in-range pairs at the preview time (display only)."""
         c, vp, nodes = self.canvas, self.vp, self.scene.nodes
         if self.show_connectivity.get():
+            at = {n.id: self.world_pos(n) for n in nodes}
             for i, a in enumerate(nodes):
                 for b in nodes[i + 1:]:
-                    if (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= r * r:
+                    (ax, ay), (bx, by) = at[a.id], at[b.id]
+                    if (ax - bx) ** 2 + (ay - by) ** 2 <= r * r:
                         c.create_line(*pos[a.id], *pos[b.id], fill="#81c784", width=2)
         if self.show_range.get():
             rp = r * vp.scale
@@ -473,7 +535,7 @@ class App(tk.Tk):
 
     def hit(self, cx, cy):
         for n in reversed(self.scene.nodes):
-            px, py = self.vp.to_canvas(n.x, n.y)
+            px, py = self.vp.to_canvas(*self.world_pos(n))
             if (px - cx) ** 2 + (py - cy) ** 2 <= (NODE_R + 2) ** 2:
                 return ("node", n)
         for f, seg in self.hit_flows:
@@ -493,7 +555,10 @@ class App(tk.Tk):
         t = self.tool.get()
         if t == "select":
             self.set_sel(hit)
-            if hit and hit[0] == "node":
+            if hit and hit[0] == "node" and self.previewing():
+                self.status_msg("Showing nodes at t = %g s. Move the time slider to 0 to drag them."
+                                % round(self.preview_t.get(), 2))
+            elif hit and hit[0] == "node":
                 self.drag_node = hit[1]
                 self._drag_snap = self.snapshot()
         elif t == "node":

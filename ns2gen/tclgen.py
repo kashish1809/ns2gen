@@ -397,5 +397,6 @@ def _wireless(scene: Scene) -> str:
     _flow_block(scene, ref, L, nam_colors=False)
     L += ["for {set i 0} {$i < $val(nn)} {incr i} {",
           '    $ns at $val(stop) "$node_($i) reset"', "}",
+          '$ns at $val(stop) "$ns nam-end-wireless $val(stop)"',
           '$ns at $val(stop) "finish"', 'puts "Starting simulation..."', "$ns run", ""]
     return "\n".join(L)
