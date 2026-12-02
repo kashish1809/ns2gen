@@ -1,0 +1,4 @@
+#!/bin/sh
+# Called by ns scripts ("exec nam file &"): ask the host launcher to open nam after ns ends.
+if [ -d /namreq ]; then printf '%s\n' "$@" >> /namreq/files; exit 0; fi
+TK_LIBRARY=/opt/tk-for-nam exec /usr/bin/nam "$@"

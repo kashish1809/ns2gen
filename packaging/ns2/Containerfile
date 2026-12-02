@@ -1,0 +1,7 @@
+# ns2 and nam for every Linux distro: built by packaging/install.sh --with-ns2
+FROM docker.io/library/ubuntu:22.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ns2 nam && rm -rf /var/lib/apt/lists/*
+# nam replaces Tcl's "source" with one that rejects -encoding, so give it a Tk copy without that option
+RUN cp -r /usr/share/tcltk/tk8.6 /opt/tk-for-nam && grep -rl 'source -encoding utf-8' /opt/tk-for-nam | xargs sed -i 's/source -encoding utf-8/source/g'
+COPY nam-shim /usr/local/bin/nam
+RUN chmod 755 /usr/local/bin/nam

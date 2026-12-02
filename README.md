@@ -7,21 +7,26 @@ Pure Python, standard library only (Tkinter for the GUI).
 
 ## Install
 
-Needs Python 3.8+ with Tkinter:
+Linux only. Needs Python 3.8+ with Tkinter. `podman` is only for running ns2 and nam:
 
 | Distro | Command |
 |---|---|
-| Debian/Ubuntu | `sudo apt install python3-tk python3-venv` |
-| Fedora | `sudo dnf install python3-tkinter` |
-| Arch | `sudo pacman -S tk` |
-| openSUSE | `sudo zypper install python3-tk` |
+| Debian/Ubuntu | `sudo apt install python3-tk python3-venv podman` |
+| Fedora | `sudo dnf install python3-tkinter podman` |
+| Arch | `sudo pacman -S python tk podman` |
+| openSUSE | `sudo zypper install python3-tk podman` (not tested) |
 
 Then, from this folder:
 
 ```bash
-./packaging/install.sh            # per-user install + app menu entry
+./packaging/install.sh --with-ns2 # ns2gen plus ns2 and nam
+./packaging/install.sh            # ns2gen only
 ./packaging/install.sh --uninstall
 ```
+
+`--with-ns2` runs ns2 and nam in a small Ubuntu container, so they work the same on every
+distro. It adds `ns` and `nam` commands to `~/.local/bin` (make sure that is in your PATH).
+Docker works too if podman is missing (not tested). nam needs a screen with X11 or XWayland.
 
 No install needed to just try it: `python3 -m ns2gen`.
 

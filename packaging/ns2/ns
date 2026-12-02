@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# ns2gen launcher: runs ns2 from the container image ns2gen-run in the current folder.
+if command -v podman >/dev/null; then engine=(podman run); else engine=(docker run --user "$(id -u):$(id -g)"); fi
+req=$(mktemp -d)
+trap 'rm -rf "${req:?}"' EXIT
+mounts=(-v "$PWD:$PWD")
+if [[ -f ${1:-} ]]; then
+    dir=$(dirname "$(realpath "$1")")
+    [[ $dir == "$PWD" ]] || mounts+=(-v "$dir:$dir")
+fi
+"${engine[@]}" --rm -i --pull=never --network none --security-opt label=disable \
+    "${mounts[@]}" -v "$req:/namreq" -w "$PWD" localhost/ns2gen-run ns "$@"
+code=$?
+if [[ -s $req/files ]]; then
+    while IFS= read -r f; do
+        setsid "$(dirname "$(realpath "$0")")/nam" "$f" </dev/null &
+    done < "$req/files"
+fi
+exit $code

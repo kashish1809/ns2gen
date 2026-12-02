@@ -12,7 +12,7 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 | Tkinter GUI | Written, lightly tested | See "Known gaps" |
 | Rust core (model, JSON, validation, TCL, CLI) | Done | `rust/`, matches Python byte for byte |
 | Rust GUI | Not started | Plan: egui |
-| Packaging (install script, .desktop, icon) | Written, untested | `packaging/` |
+| Packaging (install script, ns2/nam container, .desktop, icon) | Tested, see below | `packaging/` |
 | CI | Passing on GitHub | `.github/workflows/ci.yml` |
 
 ## What has been verified
@@ -66,6 +66,11 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
     that rejects `-encoding`. The test used a copy of the Tk library without that option
     (`TK_LIBRARY`). A file made without ns2gen crashed the same way.
 
+- 2026-12-02, `packaging/install.sh` in clean containers: Ubuntu 22.04, Debian stable, Fedora
+  latest, Arch latest. Install, upgrade, export, uninstall and the error messages work. podman
+  was replaced by a stub there. The real image build and the `ns` and `nam` launchers were
+  tested on CachyOS (Arch based) with podman, with nam on the real screen.
+
 ## What has NOT been verified
 
 - TCP `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_`: ns2 accepts them without error,
@@ -74,7 +79,8 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   compared against the expected distribution.
 - The GUI has never been looked at by the author of the code. It was only exercised with a
   stubbed Tkinter. Layout, fonts, cursor handling and dialogs are unchecked on a real display.
-- `packaging/install.sh` has been syntax-checked only.
+- `install.sh --with-ns2` end to end (real podman) on Ubuntu, Debian and Fedora desktops; the
+  docker path; the app menu entry; openSUSE.
 - In `nam`, wireless packets were not checked closely; wired packets and colours were seen.
 
 ## Feature coverage (generated TCL)
@@ -144,7 +150,7 @@ Not done:
 
 1. **Verify what exists**
    - Open the GUI on a real display, fix visible bugs, add screenshots to the README.
-   - Try `packaging/install.sh` on Ubuntu, Fedora and Arch.
+   - Try `packaging/install.sh --with-ns2` on real Ubuntu, Debian and Fedora desktops.
 2. **More ns2 features** (each needs a golden scene, a Rust port, and an ns2 run)
    - Telnet application
    - Link failures, error models

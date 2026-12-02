@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# ns2gen launcher: opens nam from the container image ns2gen-run on this screen.
+if command -v podman >/dev/null; then engine=(podman run); else engine=(docker run --user "$(id -u):$(id -g)"); fi
+[[ -n ${DISPLAY:-} ]] || { echo "nam: no X display (DISPLAY is not set)" >&2; exit 1; }
+xauth=${XAUTHORITY:-$HOME/.Xauthority}
+auth=()
+[[ -f $xauth ]] && auth=(-v "$xauth:/tmp/xauth:ro" -e XAUTHORITY=/tmp/xauth)
+exec "${engine[@]}" --rm --pull=never --network none --security-opt label=disable \
+    --hostname "$(uname -n)" -e DISPLAY="$DISPLAY" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+    "${auth[@]}" -v "$PWD:$PWD" -w "$PWD" localhost/ns2gen-run nam "$@"
