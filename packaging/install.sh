@@ -34,28 +34,7 @@ EOF
     exit 1
 fi
 
-if [[ "${1:-}" == "--with-ns2" ]]; then
-    if command -v podman >/dev/null; then engine=podman
-    elif command -v docker >/dev/null; then engine=docker
-    else
-        cat <<'EOF'
-podman is missing. Install it first:
-  Debian/Ubuntu: sudo apt install podman
-  Fedora:        sudo dnf install podman
-  Arch:          sudo pacman -S podman
-No podman package on your release (such as Ubuntu 20.04)? Install Docker instead:
-  Debian/Ubuntu: sudo apt install docker.io
-  Your user must be allowed to run docker. Check with: docker ps
-EOF
-        exit 1
-    fi
-    for f in ns nam; do
-        if [[ -e "$BIN_DIR/$f" ]] && ! ours "$BIN_DIR/$f"; then
-            echo "$BIN_DIR/$f already exists and is not from ns2gen. Move it away first."
-            exit 1
-        fi
-    done
-fi
+if [[ "${1:-}" == "--with-ns2" ]]; then "$SRC/packaging/ns2/setup" --check; fi
 
 mkdir -p "$APP_DIR" "$BIN_DIR" "$DESK_DIR" "$ICON_DIR"
 python3 -m venv "$APP_DIR/venv" || { echo "venv failed (Debian/Ubuntu: sudo apt install python3-venv)"; exit 1; }
@@ -66,11 +45,6 @@ cp "$SRC/packaging/ns2gen.svg" "$ICON_DIR/ns2gen.svg"
 sed "s|^Exec=.*|Exec=env PATH=$BIN_DIR:/usr/local/bin:/usr/bin:/bin $APP_DIR/venv/bin/ns2gen|" "$SRC/packaging/ns2gen.desktop" > "$DESK_DIR/ns2gen.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$DESK_DIR" || true
 
-if [[ "${1:-}" == "--with-ns2" ]]; then
-    echo "Building the ns2 and nam image (downloads Ubuntu 22.04 and its ns2 and nam packages)..."
-    "$engine" build -t localhost/ns2gen-run -f "$SRC/packaging/ns2/Containerfile" "$SRC/packaging/ns2"
-    install -m755 "$SRC/packaging/ns2/ns" "$SRC/packaging/ns2/nam" "$BIN_DIR/"
-    echo "ns and nam installed in $BIN_DIR."
-fi
+if [[ "${1:-}" == "--with-ns2" ]]; then "$SRC/packaging/ns2/setup"; fi
 
 echo "Installed. Run 'ns2gen' (make sure $BIN_DIR is in your PATH) or use the app menu."

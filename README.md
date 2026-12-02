@@ -7,6 +7,25 @@ Pure Python, standard library only (Tkinter for the GUI).
 
 ## Install
 
+Linux only. Download the package for your system from the
+[latest release](https://github.com/kashish1809/ns2gen/releases/latest), then in that folder:
+
+| System | Command |
+|---|---|
+| Ubuntu 20.04+, Debian 11+ | `sudo apt install ./ns2gen_*_all.deb` |
+| Fedora | `sudo dnf install ./ns2gen-*.noarch.rpm` |
+| Arch | `sudo pacman -U ns2gen-*-any.pkg.tar.zst` |
+
+To run simulations, install `podman` too and set up ns2 and nam once (about 120 MB):
+
+```bash
+ns2gen-setup-ns2
+```
+
+Open ns2gen from the app menu, or type `ns2gen`.
+
+### Install from source
+
 Linux only. Needs Python 3.8+ with Tkinter, so Ubuntu 20.04, Debian 11 or newer, and current
 Fedora and Arch. `podman` is only for running ns2 and nam:
 

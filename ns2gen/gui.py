@@ -1469,8 +1469,8 @@ class App(tk.Tk):
         if not exe:
             messagebox.showinfo(
                 "ns2 not found",
-                "The 'ns' program is not in PATH.\nInstall ns2 (and nam) from your distro or build it "
-                "from source, then try again.\nYou can still use File > Export TCL.", parent=self)
+                "The 'ns' program is not in PATH.\nTo set up ns2 and nam, run ns2gen-setup-ns2 in a "
+                "terminal\n(or packaging/install.sh --with-ns2 from the source folder), then try again.\nYou can still use File > Export TCL.", parent=self)
             return
         workdir = tempfile.mkdtemp(prefix="ns2gen-")
         tcl = os.path.join(workdir, "scenario.tcl")

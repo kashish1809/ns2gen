@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Sets up ns2 and nam in a container and puts ns and nam commands in ~/.local/bin.
+# Usage: setup [--check | --remove]
+set -euo pipefail
+HERE="$(dirname "$(realpath "$0")")"
+BIN_DIR="$HOME/.local/bin"
+
+ours() { grep -q "ns2gen launcher" "$1" 2>/dev/null; }
+
+case "${1:-}" in ""|--check|--remove) ;; *) echo "Unknown option: $1"; exit 1 ;; esac
+
+if [[ "${1:-}" == "--remove" ]]; then
+    for f in ns nam; do if ours "$BIN_DIR/$f"; then rm -f "$BIN_DIR/$f"; fi; done
+    echo "ns and nam commands removed. To remove the image: podman rmi localhost/ns2gen-run (or docker rmi)."
+    exit 0
+fi
+
+if command -v podman >/dev/null; then engine=podman
+elif command -v docker >/dev/null; then engine=docker
+else
+    cat <<'EOF'
+podman is missing. Install it first:
+  Debian/Ubuntu: sudo apt install podman
+  Fedora:        sudo dnf install podman
+  Arch:          sudo pacman -S podman
+No podman package on your release (such as Ubuntu 20.04)? Install Docker instead:
+  Debian/Ubuntu: sudo apt install docker.io
+  Your user must be allowed to run docker. Check with: docker ps
+EOF
+    exit 1
+fi
+for f in ns nam; do
+    if [[ -e "$BIN_DIR/$f" ]] && ! ours "$BIN_DIR/$f"; then
+        echo "$BIN_DIR/$f already exists and is not from ns2gen. Move it away first."
+        exit 1
+    fi
+done
+[[ "${1:-}" == "--check" ]] && exit 0
+
+echo "Building the ns2 and nam image (downloads Ubuntu 22.04 and its ns2 and nam packages)..."
+"$engine" build -t localhost/ns2gen-run -f "$HERE/Containerfile" "$HERE"
+mkdir -p "$BIN_DIR"
+install -m755 "$HERE/ns" "$HERE/nam" "$BIN_DIR/"
+echo "ns and nam installed in $BIN_DIR."

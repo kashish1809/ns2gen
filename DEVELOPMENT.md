@@ -90,6 +90,11 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 - The agent, application and link tools were driven from code on a real display, and the
   result ran in ns2 and opened in nam.
 
+- 2026-12-03, packages from `packaging/build.sh`: the `.deb` on Ubuntu 20.04 and 22.04, Debian 11
+  and stable, the `.rpm` on Fedora latest, and the Arch package on Arch latest. In clean
+  containers each installs, opens its window (virtual screen), exports a script and removes
+  cleanly. `ns2gen-setup-ns2` ran there with a stub podman.
+
 ## What has NOT been verified
 
 - The GUI has only been driven from code and seen in screenshots, not used by hand.
@@ -173,7 +178,7 @@ Not done:
    - RED parameters, rtproto choice
    - LAN nodes
 3. **Rust GUI** (egui), reusing the Rust core. Keep the Python GUI until parity.
-4. **Packaging**: PKGBUILD for Arch, `.deb`, AppImage, GitHub release binaries.
+4. **Packaging**: AppImage, AUR, build packages in CI.
 5. **Nice to have**: import `.tcl`, NAM preview,
    example gallery, translated UI.
 
