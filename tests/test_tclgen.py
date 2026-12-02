@@ -104,6 +104,8 @@ def test_run_nam_toggle():
     (lambda s: s.flows.append(Flow(0, 9)), "unknown node"),
     (lambda s: setattr(s.settings, "trace_file", "a b.tr"), "Trace file"),
     (lambda s: setattr(s.settings, "stop_time", 0), "Stop time"),
+    (lambda s: setattr(s.nodes[0], "label", "a\nputs hi"), "line breaks"),
+    (lambda s: setattr(s.links[0], "bandwidth", "1Mb\n"), "bandwidth"),
     (lambda s: s.flows.append(Flow(0, 2, "ICMP")), "TCP, UDP or Ping"),
     (lambda s: s.flows.append(Flow(0, 2, "UDP", app="Telnet")), "carry CBR, Exponential or Pareto"),
     (lambda s: s.flows.append(Flow(0, 2, "TCP", max_cwnd=0)), "max cwnd"),

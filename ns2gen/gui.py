@@ -327,6 +327,8 @@ class App(tk.Tk):
 
     def refresh_all(self):
         self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0  # new file or settings: fit the topology
+        self.playing = False
+        self.preview_t.set(0.0)
         self.update_title()
         self.update_tools()
         self.redraw()
@@ -1179,6 +1181,10 @@ class App(tk.Tk):
         tcl = os.path.join(workdir, "scenario.tcl")
         with open(tcl, "w", encoding="utf-8") as fh:
             fh.write(generate(self.scene))
+        for name in (self.scene.settings.trace_file, self.scene.settings.nam_file):
+            folder = os.path.dirname(os.path.realpath(os.path.join(workdir, name)))
+            if folder.startswith(os.path.realpath(workdir) + os.sep):  # ns2 does not create subfolders
+                os.makedirs(folder, exist_ok=True)
         win = tk.Toplevel(self)
         win.title("ns2 output")
         txt = tk.Text(win, width=90, height=24, font="TkFixedFont")

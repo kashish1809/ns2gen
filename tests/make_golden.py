@@ -150,6 +150,15 @@ def err_apps():
     return sc
 
 
+def err_line_breaks():
+    sc = Scene()
+    sc.nodes = [Node(0, 1, 1, "a\nputs hi"), Node(1, 2, 2, "b\\"), Node(2, 3, 3, "c\r")]
+    sc.links = [Link(0, 1, "1Mb\n", "10ms\n")]
+    sc.flows = [Flow(0, 1, "UDP", app="CBR", rate="5k\n")]
+    sc.settings.trace_file = "a.tr\n"
+    return sc
+
+
 def err_wired_many():
     sc = wired_basic()
     sc.nodes.append(Node(2, 1, 1))
@@ -227,7 +236,7 @@ SCENES = {
     "wired_basic": wired_basic, "wired_all": wired_all, "wired_sparse_ids": wired_sparse_ids,
     "wireless_basic": wireless_basic, "wireless_all": wireless_all,
     "wired_apps": wired_apps, "wireless_apps": wireless_apps, "err_apps": err_apps,
-    "wireless_radio": wireless_radio, "err_radio": err_radio,
+    "wireless_radio": wireless_radio, "err_radio": err_radio, "err_line_breaks": err_line_breaks,
     "err_wired_many": err_wired_many, "err_flows_many": err_flows_many,
     "err_wireless_many": err_wireless_many, "err_wireless_size": err_wireless_size,
     "err_unreachable": err_unreachable, "err_simplex": err_simplex,

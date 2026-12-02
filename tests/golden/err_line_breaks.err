@@ -1,0 +1,10 @@
+Trace file name must use only letters, digits, . _ - /
+Node 0: label must not contain line breaks or backslashes.
+Node 1: label must not contain line breaks or backslashes.
+Node 2: label must not contain line breaks or backslashes.
+Link 0-1: bandwidth '1Mb
+' invalid (e.g. 1Mb, 500Kb).
+Link 0-1: delay '10ms
+' invalid (e.g. 10ms).
+Flow 0->1: rate '5k
+' invalid (e.g. 500k, 1m).

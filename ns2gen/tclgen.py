@@ -14,11 +14,11 @@ from .model import (
 NAM_COLORS = ["Blue", "Red", "Green", "Orange", "Purple", "Brown", "Magenta", "Cyan"]
 ORIENTS = ["right", "right-up", "up", "left-up", "left", "left-down", "down", "right-down"]
 
-_BW_RE = re.compile(r"^\d+(\.\d+)?(b|Kb|Mb|Gb)$")
-_DELAY_RE = re.compile(r"^\d+(\.\d+)?(s|ms|us)$")
-_RATE_RE = re.compile(r"^\d+(\.\d+)?[kKmMgG]?$")
-_FILE_RE = re.compile(r"^[\w./-]+$")
-_NUM_RE = re.compile(r"^\d+(\.\d+)?([eE][-+]?\d+)?$", re.ASCII)
+_BW_RE = re.compile(r"^\d+(\.\d+)?(b|Kb|Mb|Gb)\Z", re.ASCII)
+_DELAY_RE = re.compile(r"^\d+(\.\d+)?(s|ms|us)\Z", re.ASCII)
+_RATE_RE = re.compile(r"^\d+(\.\d+)?[kKmMgG]?\Z", re.ASCII)
+_FILE_RE = re.compile(r"^[\w./-]+\Z")
+_NUM_RE = re.compile(r"^\d+(\.\d+)?([eE][-+]?\d+)?\Z", re.ASCII)
 RADIO_NAMES = [name for name, _, _ in RADIO_PARAMS]
 
 
@@ -47,6 +47,10 @@ def validate(scene: Scene) -> List[str]:
     for what, name in (("Trace file", s.trace_file), ("NAM file", s.nam_file)):
         if not _FILE_RE.match(name or ""):
             errs.append(f"{what} name must use only letters, digits, . _ - /")
+    for n in scene.nodes:
+        # labels become Tcl comments: a line break or a final backslash would leak into the script
+        if any(c in n.label for c in "\n\r\\"):
+            errs.append(f"Node {n.id}: label must not contain line breaks or backslashes.")
     idset = set(ids)
 
     if s.mode == "wired":

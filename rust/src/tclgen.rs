@@ -116,6 +116,12 @@ pub fn validate(scene: &Scene) -> Vec<String> {
             errs.push(format!("{what} name must use only letters, digits, . _ - /"));
         }
     }
+    for n in &scene.nodes {
+        // labels become Tcl comments: a line break or a final backslash would leak into the script
+        if n.label.contains(['\n', '\r', '\\']) {
+            errs.push(format!("Node {}: label must not contain line breaks or backslashes.", n.id));
+        }
+    }
 
     if s.mode == "wired" {
         let mut seen: HashSet<(i64, i64)> = HashSet::new();

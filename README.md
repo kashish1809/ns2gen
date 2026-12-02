@@ -42,7 +42,7 @@ ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2
 ```
 
 1. **Add Node**: click canvas. **Add Link**: click two nodes.
-2. **TCP Flow (FTP)** / **UDP Flow (CBR)**: click source, then destination.
+2. **TCP Flow (FTP)** / **UDP Flow** / **Ping**: click source, then destination.
 3. Select anything to edit it in the Properties panel. TCL preview updates live.
 4. **Simulation > Settings**: wired or wireless, stop time, file names, wireless options
    (routing, MAC, propagation...). Wireless nodes get X/Y and optional movements.
@@ -53,9 +53,10 @@ Scenes are saved as `.json` (Ctrl+S). Undo/redo: Ctrl+Z / Ctrl+Y.
 ## What it generates
 
 - Wired: nodes, duplex/simplex links, queue type and limit, NAM layout hints,
-  TCP (Tahoe/Reno/Newreno/Vegas/Sack1) + FTP, UDP + CBR, NAM flow colors.
+  TCP (Tahoe/Reno/Newreno/Vegas/Sack1) + FTP, UDP + CBR/Exponential/Pareto, Ping,
+  NAM flow colors.
 - Wireless: `node-config` with AODV/DSDV/DSR/TORA, 802.11 MAC, node positions,
-  `setdest` movements, same TCP/UDP flows.
+  `setdest` movements, radio values, trace switches, same flows.
 - Live validation: bad bandwidth/delay, duplicate links, flows with no path,
   flows ending after simulation end, nodes outside the topology, etc.
 

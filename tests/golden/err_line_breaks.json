@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "settings": {
+    "mode": "wired",
+    "stop_time": 5.0,
+    "trace_file": "a.tr\n",
+    "nam_file": "out.nam",
+    "run_nam": true,
+    "width": 800.0,
+    "height": 600.0,
+    "routing": "AODV",
+    "mac": "Mac/802_11",
+    "prop": "Propagation/TwoRayGround",
+    "ifq": "Queue/DropTail/PriQueue",
+    "ifq_len": 50,
+    "antenna": "Antenna/OmniAntenna",
+    "phy": "Phy/WirelessPhy",
+    "channel": "Channel/WirelessChannel",
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
+  },
+  "nodes": [
+    {
+      "id": 0,
+      "x": 1,
+      "y": 1,
+      "label": "a\nputs hi"
+    },
+    {
+      "id": 1,
+      "x": 2,
+      "y": 2,
+      "label": "b\\"
+    },
+    {
+      "id": 2,
+      "x": 3,
+      "y": 3,
+      "label": "c\r"
+    }
+  ],
+  "links": [
+    {
+      "a": 0,
+      "b": 1,
+      "bandwidth": "1Mb\n",
+      "delay": "10ms\n",
+      "queue": "DropTail",
+      "duplex": true,
+      "queue_limit": null
+    }
+  ],
+  "flows": [
+    {
+      "src": 0,
+      "dst": 1,
+      "proto": "UDP",
+      "tcp_variant": "TCP",
+      "app": "CBR",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "5k\n",
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    }
+  ],
+  "movements": []
+}

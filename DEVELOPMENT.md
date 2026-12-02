@@ -17,8 +17,8 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 
 ## What has been verified
 
-- Python: 53 tests pass with pytest (generator, validation, geometry, undo, CLI).
-- Rust: 10 tests pass, including 18 golden scenes and 34 number-format cases compared
+- Python: tests pass with pytest (generator, validation, geometry, undo, CLI).
+- Rust: 10 tests pass, including 19 golden scenes and 34 number-format cases compared
   against Python output.
 - New flow panels (TCP options, UDP app switch, Ping) were driven from code on a real
   display: right fields appear, app switch rebuilds the panel, undo restores it.
@@ -77,17 +77,17 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   image, `wired_apps` and `wireless_apps` ran, and nam opened on a virtual screen. That run
   found that nam needs a writable HOME under Docker; the launcher now sets it.
 
+- 2026-12-02, measured in ns2 2.35: `maxcwnd_ 20` caps the window at 20 (261 without);
+  `windowInit_ 8` sends 8 packets in the first round trip (2 by default); adding `maxburst_ 2`
+  cuts that to 2; `tcpTick_` changes the RTT units. Over 4000 s, Exponential averaged 50.7 and
+  Pareto 52.5 kbit/s, where 50 is expected.
+- The GUI opened every golden scene, its panels and dialogs without errors on Python 3.8 and
+  3.9 (virtual screen). The app menu command opens the window there.
+
 ## What has NOT been verified
 
-- TCP `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_`: ns2 accepts them without error,
-  but their effect on the TCP trace was not measured.
-- Exponential and Pareto packet counts look plausible for their rates, but were not
-  compared against the expected distribution.
-- The GUI has never been looked at by the author of the code. It was only exercised with a
-  stubbed Tkinter. Layout, fonts, cursor handling and dialogs are unchecked on a real display.
-- The GUI on Python 3.8 and 3.9 (only install, export and `import tkinter` were run there).
-- `install.sh --with-ns2` end to end (real podman) on Ubuntu, Debian and Fedora desktops; the
-  app menu entry; openSUSE.
+- The GUI has only been driven from code and seen in screenshots, not used by hand.
+- `install.sh --with-ns2` end to end (real podman) on Ubuntu, Debian and Fedora desktops; openSUSE.
 - In `nam`, wireless packets were not checked closely; wired packets and colours were seen.
 
 ## Feature coverage (generated TCL)
