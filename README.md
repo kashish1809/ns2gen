@@ -7,7 +7,8 @@ Pure Python, standard library only (Tkinter for the GUI).
 
 ## Install
 
-Linux only. Needs Python 3.8+ with Tkinter. `podman` is only for running ns2 and nam:
+Linux only. Needs Python 3.8+ with Tkinter, so Ubuntu 20.04, Debian 11 or newer, and current
+Fedora and Arch. `podman` is only for running ns2 and nam:
 
 | Distro | Command |
 |---|---|
@@ -26,7 +27,8 @@ Then, from this folder:
 
 `--with-ns2` runs ns2 and nam in a small Ubuntu container, so they work the same on every
 distro. It adds `ns` and `nam` commands to `~/.local/bin` (make sure that is in your PATH).
-Docker works too if podman is missing (not tested). nam needs a screen with X11 or XWayland.
+If your release has no podman
+(such as Ubuntu 20.04), the installer uses Docker instead (not tested). nam needs a screen with X11 or XWayland.
 
 No install needed to just try it: `python3 -m ns2gen`.
 

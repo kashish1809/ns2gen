@@ -5,6 +5,6 @@ if command -v podman >/dev/null; then engine=(podman run); else engine=(docker r
 xauth=${XAUTHORITY:-$HOME/.Xauthority}
 auth=()
 [[ -f $xauth ]] && auth=(-v "$xauth:/tmp/xauth:ro" -e XAUTHORITY=/tmp/xauth)
-exec "${engine[@]}" --rm --pull=never --network none --security-opt label=disable \
+exec "${engine[@]}" --rm --network none --security-opt label=disable \
     --hostname "$(uname -n)" -e DISPLAY="$DISPLAY" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
     "${auth[@]}" -v "$PWD:$PWD" -w "$PWD" localhost/ns2gen-run nam "$@"

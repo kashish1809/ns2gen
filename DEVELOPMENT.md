@@ -79,6 +79,8 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   compared against the expected distribution.
 - The GUI has never been looked at by the author of the code. It was only exercised with a
   stubbed Tkinter. Layout, fonts, cursor handling and dialogs are unchecked on a real display.
+- Older releases (Ubuntu 20.04, Debian 11) and Python 3.8: the code parses as Python 3.7 and
+  3.8 syntax, but it was not run there.
 - `install.sh --with-ns2` end to end (real podman) on Ubuntu, Debian and Fedora desktops; the
   docker path; the app menu entry; openSUSE.
 - In `nam`, wireless packets were not checked closely; wired packets and colours were seen.

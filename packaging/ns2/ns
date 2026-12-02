@@ -8,7 +8,7 @@ if [[ -f ${1:-} ]]; then
     dir=$(dirname "$(realpath "$1")")
     [[ $dir == "$PWD" ]] || mounts+=(-v "$dir:$dir")
 fi
-"${engine[@]}" --rm -i --pull=never --network none --security-opt label=disable \
+"${engine[@]}" --rm -i --network none --security-opt label=disable \
     "${mounts[@]}" -v "$req:/namreq" -w "$PWD" localhost/ns2gen-run ns "$@"
 code=$?
 if [[ -s $req/files ]]; then

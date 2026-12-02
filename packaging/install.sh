@@ -22,6 +22,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 command -v python3 >/dev/null || { echo "python3 not found"; exit 1; }
+python3 -c "import sys; sys.exit(sys.version_info < (3, 8))" || { echo "ns2gen needs Python 3.8 or newer."; exit 1; }
 if ! python3 -c "import tkinter" 2>/dev/null; then
     cat <<'EOF'
 Tkinter is missing. Install it first:
@@ -42,6 +43,9 @@ podman is missing. Install it first:
   Debian/Ubuntu: sudo apt install podman
   Fedora:        sudo dnf install podman
   Arch:          sudo pacman -S podman
+No podman package on your release (such as Ubuntu 20.04)? Install Docker instead:
+  Debian/Ubuntu: sudo apt install docker.io
+  Your user must be allowed to run docker. Check with: docker ps
 EOF
         exit 1
     fi
