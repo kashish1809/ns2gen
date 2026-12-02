@@ -13,7 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
-from ns2gen.model import Scene, Node, Link, Flow, Movement, Settings  # noqa: E402
+from ns2gen.model import Scene, Node, Link, Flow, Movement, Settings, RADIO_80211B  # noqa: E402
 from ns2gen.tclgen import generate, validate, g  # noqa: E402
 
 OUT = os.path.join(HERE, "golden")
@@ -89,6 +89,67 @@ def wireless_all():
     return sc
 
 
+def wired_apps():
+    sc = Scene()
+    sc.settings = Settings(stop_time=10, run_nam=False)
+    sc.nodes = [Node(0, 100, 300), Node(1, 300, 300), Node(2, 500, 300)]
+    sc.links = [Link(0, 1, "2Mb", "10ms"), Link(1, 2, "1Mb", "20ms")]
+    sc.flows = [
+        Flow(0, 2, "TCP", "TCP/Reno", "FTP", 0.5, 9, tcp_packet_size=1460, max_cwnd=64,
+             window_init=2, tcp_tick=0.01, max_burst=4),
+        Flow(0, 2, "UDP", app="CBR", start=1, stop=8, packet_size=500, interval=0.005, random=True),
+        Flow(2, 0, "UDP", app="Exponential", start=1, stop=8, packet_size=210, rate="128k"),
+        Flow(1, 0, "UDP", app="Pareto", start=2, stop=9, rate="64k", burst_time=0.25, idle_time=1,
+             shape=1.2),
+        Flow(0, 1, "Ping", app="Ping", start=1, stop=2),
+        Flow(2, 1, "Ping", app="Ping", start=3, stop=6.5, interval=0.5),
+    ]
+    return sc
+
+
+def wireless_apps():
+    sc = wireless_basic()
+    sc.settings.run_nam = False
+    # 0 and 2 are out of range (~364 m), so pings must hop through 1 (default range 250 m)
+    sc.nodes = [Node(0, 50, 50), Node(1, 200, 150), Node(2, 400, 150)]
+    sc.movements = [Movement(1, 3, 220, 170, 8)]
+    sc.flows = [Flow(0, 2, "Ping", app="Ping", start=1, stop=9, interval=2),
+                Flow(2, 1, "UDP", app="Pareto", start=2, stop=8, packet_size=512, rate="100k")]
+    return sc
+
+
+def wireless_radio():
+    sc = wireless_apps()
+    sc.settings.radio = dict(RADIO_80211B)
+    sc.settings.router_trace = False
+    sc.settings.mac_trace = True
+    # 22.5 m range with these values, so the nodes sit close together
+    sc.nodes = [Node(0, 10, 10), Node(1, 25, 20), Node(2, 40, 20)]
+    sc.movements = [Movement(1, 3, 26, 21, 1)]
+    return sc
+
+
+def err_radio():
+    sc = wireless_basic()
+    sc.settings.radio = {"Pt_": "0", "RXThresh_": "-1e-9", "freq_": "2.4GHz", "dataRate_": "11",
+                         "basicRate_": "1Mb", "Foo_": "1", "Gt_": "1e", "L_": "1.0; exec rm"}
+    return sc
+
+
+def err_apps():
+    sc = Scene()
+    sc.settings.stop_time = 10
+    sc.nodes = [Node(0, 1, 1), Node(1, 2, 2)]
+    sc.links = [Link(0, 1)]
+    sc.flows = [Flow(0, 1, "TCP", tcp_packet_size=0, max_cwnd=0, window_init=0, tcp_tick=0, max_burst=-1),
+                Flow(0, 1, "UDP", app="Telnet"),
+                Flow(0, 1, "UDP", app="CBR", interval=0),
+                Flow(0, 1, "UDP", app="Exponential", burst_time=0, idle_time=1),
+                Flow(0, 1, "UDP", app="Pareto", idle_time=-1, shape=1),
+                Flow(0, 1, "Ping", app="FTP", interval=-0.5)]
+    return sc
+
+
 def err_wired_many():
     sc = wired_basic()
     sc.nodes.append(Node(2, 1, 1))
@@ -147,6 +208,7 @@ def err_simplex():
         Flow(2, 0, "UDP", app="CBR", start=1, stop=2),                 # no path: link is one-way
         Flow(0, 2, "TCP", "TCP", "FTP", 1, 2),                         # no ACK path back
         Flow(2, 0, "TCP", "TCP", "FTP", 1, 2),                         # no forward path
+        Flow(0, 2, "Ping", app="Ping", start=1, stop=2),               # no reply path back
     ]
     return sc
 
@@ -164,6 +226,8 @@ def err_mode():
 SCENES = {
     "wired_basic": wired_basic, "wired_all": wired_all, "wired_sparse_ids": wired_sparse_ids,
     "wireless_basic": wireless_basic, "wireless_all": wireless_all,
+    "wired_apps": wired_apps, "wireless_apps": wireless_apps, "err_apps": err_apps,
+    "wireless_radio": wireless_radio, "err_radio": err_radio,
     "err_wired_many": err_wired_many, "err_flows_many": err_flows_many,
     "err_wireless_many": err_wireless_many, "err_wireless_size": err_wireless_size,
     "err_unreachable": err_unreachable, "err_simplex": err_simplex,

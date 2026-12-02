@@ -9,6 +9,7 @@ FORMAT_VERSION = 1
 
 QUEUE_TYPES = ["DropTail", "RED", "FQ", "SFQ", "DRR"]
 TCP_VARIANTS = ["TCP", "TCP/Reno", "TCP/Newreno", "TCP/Vegas", "TCP/Sack1"]
+UDP_APPS = ["CBR", "Exponential", "Pareto"]
 ROUTING = ["AODV", "DSDV", "DSR", "TORA"]
 MAC_TYPES = ["Mac/802_11", "Mac/Simple"]
 PROP_MODELS = ["Propagation/TwoRayGround", "Propagation/FreeSpace", "Propagation/Shadowing"]
@@ -17,6 +18,30 @@ ANTENNAS = ["Antenna/OmniAntenna"]
 PHY_TYPES = ["Phy/WirelessPhy"]
 CHANNELS = ["Channel/WirelessChannel"]
 LL_TYPES = ["LL"]
+# Optional radio parameters: (ns2 name, TCL class, comment). Written in this order, only when set.
+RADIO_PARAMS = [
+    ("Gt_", "Antenna/OmniAntenna", "transmit antenna gain"),
+    ("Gr_", "Antenna/OmniAntenna", "receive antenna gain"),
+    ("L_", "Phy/WirelessPhy", "system loss factor"),
+    ("freq_", "Phy/WirelessPhy", "frequency (Hz)"),
+    ("bandwidth_", "Phy/WirelessPhy", "data rate"),
+    ("Pt_", "Phy/WirelessPhy", "transmit power (W)"),
+    ("CPThresh_", "Phy/WirelessPhy", "collision threshold"),
+    ("CSThresh_", "Phy/WirelessPhy", "carrier sense threshold (W)"),
+    ("RXThresh_", "Phy/WirelessPhy", "receive power threshold (W)"),
+    ("dataRate_", "Mac/802_11", "rate for data frames"),
+    ("basicRate_", "Mac/802_11", "rate for control frames"),
+]
+RADIO_RATES = ("bandwidth_", "dataRate_", "basicRate_")  # take units like 11Mb
+# NSG2.1 defaults (Wu Xiuchao's report): Orinoco 802.11b 11 Mbps card, about 22.5 m range.
+RADIO_80211B = {
+    "Gt_": "1", "Gr_": "1", "L_": "1.0", "freq_": "2.472e9", "bandwidth_": "11Mb",
+    "Pt_": "0.031622777", "CPThresh_": "10.0", "CSThresh_": "5.011872e-12",
+    "RXThresh_": "5.82587e-09", "dataRate_": "11Mb", "basicRate_": "1Mb",
+}
+# Settings saved in a wireless preset file
+PRESET_KEYS = ["routing", "mac", "prop", "ifq", "ifq_len", "antenna", "phy", "channel", "ll",
+               "agent_trace", "router_trace", "mac_trace", "movement_trace", "radio"]
 
 
 @dataclass
@@ -43,14 +68,26 @@ class Flow:
     """One traffic flow = agent + sink + application + connect."""
     src: int
     dst: int
-    proto: str = "TCP"          # "TCP" | "UDP"
+    proto: str = "TCP"          # "TCP" | "UDP" | "Ping"
     tcp_variant: str = "TCP"    # used when proto == TCP
-    app: str = "FTP"            # "FTP" | "CBR"
+    app: str = "FTP"            # TCP: "FTP"; UDP: UDP_APPS; Ping: "Ping"
     start: float = 1.0
     stop: float = 4.0
-    packet_size: int = 1000     # CBR only
-    rate: str = "500k"          # CBR only (rate_)
+    packet_size: int = 1000     # UDP apps
+    rate: str = "500k"          # UDP apps (rate_)
     window: Optional[int] = None  # TCP window_ (optional)
+    # TCP agent options; None = ns2 default, not written to the script
+    tcp_packet_size: Optional[int] = None  # packetSize_
+    max_cwnd: Optional[int] = None         # maxcwnd_
+    window_init: Optional[int] = None      # windowInit_
+    tcp_tick: Optional[float] = None       # tcpTick_
+    max_burst: Optional[int] = None        # maxburst_
+    # CBR: interval_ replaces rate_ when set; Ping: seconds between pings (None = one ping)
+    interval: Optional[float] = None
+    random: bool = False                   # CBR random_
+    burst_time: float = 0.5                # Exponential / Pareto
+    idle_time: float = 0.5                 # Exponential / Pareto
+    shape: float = 1.5                     # Pareto
 
 
 @dataclass
@@ -81,6 +118,28 @@ class Settings:
     phy: str = "Phy/WirelessPhy"
     channel: str = "Channel/WirelessChannel"
     ll: str = "LL"
+    agent_trace: bool = True
+    router_trace: bool = True
+    mac_trace: bool = False
+    movement_trace: bool = True
+    radio: Dict[str, str] = field(default_factory=dict)  # RADIO_PARAMS name -> value text
+
+    def preset(self) -> Dict:
+        return {k: v for k, v in asdict(self).items() if k in PRESET_KEYS}
+
+    def apply_preset(self, d: Dict) -> None:
+        """Copy known wireless keys from a preset; unknown keys are ignored."""
+        for k in PRESET_KEYS:
+            if k in d:
+                if not isinstance(d[k], type(getattr(self, k))):
+                    raise ValueError(f"Preset value for '{k}' has the wrong type.")
+                setattr(self, k, _radio(d[k]) if k == "radio" else d[k])
+
+
+def _radio(d: Dict) -> Dict[str, str]:
+    if not isinstance(d, dict) or not all(isinstance(v, str) for v in d.values()):
+        raise ValueError("'radio' must map parameter names to text values.")
+    return dict(d)
 
 
 @dataclass
@@ -137,6 +196,7 @@ class Scene:
 
         s_names = set(Settings.__dataclass_fields__)
         settings = Settings(**{k: v for k, v in d.get("settings", {}).items() if k in s_names})
+        settings.radio = _radio(settings.radio)
         return Scene(
             settings=settings,
             nodes=build(Node, d.get("nodes", [])),

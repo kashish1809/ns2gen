@@ -56,7 +56,7 @@ fn number_format_matches_python() {
 
 #[test]
 fn json_roundtrip_keeps_output() {
-    for name in ["wired_all", "wireless_all", "wired_sparse_ids"] {
+    for name in ["wired_all", "wireless_all", "wired_sparse_ids", "wired_apps", "wireless_radio"] {
         let p = golden_dir().join(format!("{name}.json"));
         let sc = Scene::load(p.to_str().unwrap()).unwrap();
         let back = Scene::from_json_str(&sc.to_json_string()).unwrap();

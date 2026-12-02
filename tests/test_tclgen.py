@@ -104,6 +104,18 @@ def test_run_nam_toggle():
     (lambda s: s.flows.append(Flow(0, 9)), "unknown node"),
     (lambda s: setattr(s.settings, "trace_file", "a b.tr"), "Trace file"),
     (lambda s: setattr(s.settings, "stop_time", 0), "Stop time"),
+    (lambda s: s.flows.append(Flow(0, 2, "ICMP")), "TCP, UDP or Ping"),
+    (lambda s: s.flows.append(Flow(0, 2, "UDP", app="Telnet")), "carry CBR, Exponential or Pareto"),
+    (lambda s: s.flows.append(Flow(0, 2, "TCP", max_cwnd=0)), "max cwnd"),
+    (lambda s: s.flows.append(Flow(0, 2, "TCP", window_init=0)), "initial window"),
+    (lambda s: s.flows.append(Flow(0, 2, "TCP", max_burst=0)), "max burst"),
+    (lambda s: s.flows.append(Flow(0, 2, "TCP", tcp_packet_size=70000)), "TCP packet size"),
+    (lambda s: s.flows.append(Flow(0, 2, "TCP", tcp_tick=0)), "TCP tick"),
+    (lambda s: s.flows.append(Flow(0, 2, "UDP", app="CBR", interval=0)), "interval"),
+    (lambda s: s.flows.append(Flow(0, 2, "UDP", app="Exponential", idle_time=0)), "burst and idle"),
+    (lambda s: s.flows.append(Flow(0, 2, "UDP", app="Pareto", shape=0.9)), "shape"),
+    (lambda s: s.flows.append(Flow(0, 2, "Ping", app="CBR")), "Ping app"),
+    (lambda s: s.flows.append(Flow(0, 2, "Ping", app="Ping", interval=-1)), "interval"),
 ])
 def test_validation_errors(mutate, needle):
     sc = wired_scene()
@@ -135,6 +147,88 @@ def test_simplex_direction_respected():
     assert any("return path" in e for e in validate(sc))
     sc.links[0].duplex = True
     assert validate(sc) == []
+
+
+def test_new_apps_output():
+    sc = wired_scene()
+    sc.flows = [
+        Flow(0, 2, "TCP", max_cwnd=20, tcp_tick=0.01),
+        Flow(0, 2, "UDP", app="CBR", interval=0.01, random=True),
+        Flow(2, 0, "UDP", app="Pareto", rate="64k"),
+        Flow(0, 2, "Ping", app="Ping", start=1, stop=2, interval=0.5),
+    ]
+    t = generate(sc)
+    assert "$tcp0 set maxcwnd_ 20" in t and "$tcp0 set tcpTick_ 0.01" in t
+    assert "windowInit_" not in t  # unset options keep ns2 defaults
+    assert "$cbr0 set interval_ 0.01" in t and "$cbr0 set rate_" not in t
+    assert "$cbr0 set random_ 1" in t
+    assert "set par1 [new Application/Traffic/Pareto]" in t and "$par1 set shape_ 1.5" in t
+    assert t.count("Agent/Ping instproc recv") == 1
+    assert '$ns at $t "$ping0 send"' in t
+    assert t.count("{") == t.count("}")
+
+
+def test_ping_needs_return_path():
+    sc = Scene()
+    sc.nodes = [Node(0, 0, 0), Node(1, 100, 0)]
+    sc.links = [Link(0, 1, duplex=False)]
+    sc.flows = [Flow(0, 1, "Ping", app="Ping", start=1, stop=2)]
+    assert any("Ping needs a return path" in e for e in validate(sc))
+
+
+def test_old_flow_json_loads_with_defaults():
+    old = {"flows": [{"src": 0, "dst": 1, "proto": "UDP", "app": "CBR"}],
+           "nodes": [{"id": 0}, {"id": 1}], "links": [{"a": 0, "b": 1}]}
+    f = Scene.from_dict(old).flows[0]
+    assert f.interval is None and f.random is False and f.max_cwnd is None
+
+
+def test_radio_and_trace_output():
+    sc = wireless_scene()
+    t = generate(sc)
+    assert "Phy/WirelessPhy set" not in t  # nothing set, nothing written
+    assert "-channel $chan" in t and "-channelType" not in t
+    assert "-agentTrace ON" in t and "-macTrace OFF" in t
+    sc.settings.radio = {"RXThresh_": "5.82587e-09", "Pt_": "0.031622777", "dataRate_": "11Mb"}
+    sc.settings.mac_trace = True
+    t = generate(sc)
+    assert "Phy/WirelessPhy set Pt_ 0.031622777" in t
+    assert "Mac/802_11 set dataRate_ 11Mb" in t
+    assert t.index("set Pt_") < t.index("set RXThresh_")  # fixed order, not dict order
+    assert "-macTrace ON" in t
+
+
+@pytest.mark.parametrize("name,val,needle", [
+    ("Foo_", "1", "Unknown radio parameter"),
+    ("Pt_", "0", "positive number"),
+    ("Pt_", "-1", "positive number"),
+    ("Pt_", "1; exec rm", "positive number"),
+    ("freq_", "2.4GHz", "positive number"),
+    ("dataRate_", "11", "e.g. 11Mb"),
+])
+def test_radio_validation(name, val, needle):
+    sc = wireless_scene()
+    sc.settings.radio = {name: val}
+    assert any(needle in e for e in validate(sc)), validate(sc)
+
+
+def test_radio_ignored_in_wired_mode():
+    sc = wired_scene()
+    sc.settings.radio = {"Foo_": "x"}
+    assert validate(sc) == []
+
+
+def test_preset_roundtrip():
+    a = wireless_scene().settings
+    a.routing, a.mac_trace, a.radio = "DSDV", True, {"Pt_": "0.2"}
+    b = Settings()
+    b.apply_preset(json.loads(json.dumps(a.preset())))
+    assert (b.routing, b.mac_trace, b.radio) == ("DSDV", True, {"Pt_": "0.2"})
+    assert b.stop_time == Settings().stop_time  # presets leave non-wireless settings alone
+    with pytest.raises(ValueError):
+        b.apply_preset({"radio": {"Pt_": 1}})
+    with pytest.raises(ValueError):
+        b.apply_preset({"ifq_len": "50"})
 
 
 def test_wireless_validation():

@@ -16,7 +16,12 @@
     "antenna": "a",
     "phy": "p",
     "channel": "c",
-    "ll": "l"
+    "ll": "l",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
   },
   "nodes": [
     {

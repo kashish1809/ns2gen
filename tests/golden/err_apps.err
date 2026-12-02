@@ -1,0 +1,12 @@
+Flow 0->1: max cwnd must be >= 1.
+Flow 0->1: initial window must be >= 1.
+Flow 0->1: max burst must be >= 1.
+Flow 0->1: TCP packet size must be 1..65535.
+Flow 0->1: TCP tick must be > 0.
+Flow 0->1: UDP flows carry CBR, Exponential or Pareto.
+Flow 0->1: interval must be > 0.
+Flow 0->1: burst and idle times must be > 0.
+Flow 0->1: burst and idle times must be > 0.
+Flow 0->1: Pareto shape must be > 1.
+Flow 0->1: Ping flows use the Ping app.
+Flow 0->1: interval must be > 0.

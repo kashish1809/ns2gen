@@ -16,7 +16,12 @@
     "antenna": "Antenna/OmniAntenna",
     "phy": "Phy/WirelessPhy",
     "channel": "Channel/WirelessChannel",
-    "ll": "LL"
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
   },
   "nodes": [
     {

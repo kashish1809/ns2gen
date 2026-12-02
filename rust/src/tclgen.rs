@@ -73,6 +73,16 @@ fn rate_ok(s: &str) -> bool {
     num_with_suffix(s, &["", "k", "K", "m", "M", "g", "G"])
 }
 
+/// `\d+(\.\d+)?([eE][-+]?\d+)?` and greater than zero.
+fn positive_num_ok(s: &str) -> bool {
+    let Some(rest) = num_prefix(s) else { return false };
+    let exp_ok = match rest.strip_prefix(['e', 'E']) {
+        None => rest.is_empty(),
+        Some(e) => digits(e.strip_prefix(['+', '-']).unwrap_or(e)) == Some(""),
+    };
+    exp_ok && s.parse::<f64>().is_ok_and(|v| v > 0.0)
+}
+
 fn filename_ok(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '-'))
 }
@@ -155,6 +165,17 @@ pub fn validate(scene: &Scene) -> Vec<String> {
         if s.ifq_len < 1 {
             errs.push("Interface queue length must be >= 1.".into());
         }
+        for (name, val) in &s.radio {
+            if !RADIO_PARAMS.iter().any(|(n, _, _)| n == name) {
+                errs.push(format!("Unknown radio parameter '{name}'."));
+            } else if one_of(name, RADIO_RATES) {
+                if !bandwidth_ok(val) {
+                    errs.push(format!("Radio parameter {name}: '{val}' invalid (e.g. 11Mb)."));
+                }
+            } else if !positive_num_ok(val) {
+                errs.push(format!("Radio parameter {name}: '{val}' must be a positive number."));
+            }
+        }
         if s.width <= 0.0 || s.height <= 0.0 {
             errs.push("Topology size must be > 0.".into());
         }
@@ -184,8 +205,8 @@ pub fn validate(scene: &Scene) -> Vec<String> {
         if f.src == f.dst {
             errs.push(format!("{tag}: source and destination are the same."));
         }
-        if f.proto != "TCP" && f.proto != "UDP" {
-            errs.push(format!("{tag}: protocol must be TCP or UDP."));
+        if !one_of(&f.proto, &["TCP", "UDP", "Ping"]) {
+            errs.push(format!("{tag}: protocol must be TCP, UDP or Ping."));
         }
         if f.proto == "TCP" {
             if !one_of(&f.tcp_variant, TCP_VARIANTS) {
@@ -194,20 +215,43 @@ pub fn validate(scene: &Scene) -> Vec<String> {
             if f.app != "FTP" {
                 errs.push(format!("{tag}: TCP flows carry FTP."));
             }
-            if let Some(w) = f.window {
-                if w < 1 {
-                    errs.push(format!("{tag}: window must be >= 1."));
+            for (val, name) in [(f.window, "window"), (f.max_cwnd, "max cwnd"),
+                                (f.window_init, "initial window"), (f.max_burst, "max burst")] {
+                if val.is_some_and(|v| v < 1) {
+                    errs.push(format!("{tag}: {name} must be >= 1."));
                 }
             }
+            if f.tcp_packet_size.is_some_and(|p| !(1..=65535).contains(&p)) {
+                errs.push(format!("{tag}: TCP packet size must be 1..65535."));
+            }
+            if f.tcp_tick.is_some_and(|t| t <= 0.0) {
+                errs.push(format!("{tag}: TCP tick must be > 0."));
+            }
         } else if f.proto == "UDP" {
-            if f.app != "CBR" {
-                errs.push(format!("{tag}: UDP flows carry CBR."));
+            if !one_of(&f.app, UDP_APPS) {
+                errs.push(format!("{tag}: UDP flows carry CBR, Exponential or Pareto."));
             }
             if !rate_ok(&f.rate) {
                 errs.push(format!("{tag}: rate '{}' invalid (e.g. 500k, 1m).", f.rate));
             }
             if !(1..=65535).contains(&f.packet_size) {
                 errs.push(format!("{tag}: packet size must be 1..65535."));
+            }
+            if f.app == "CBR" && f.interval.is_some_and(|v| v <= 0.0) {
+                errs.push(format!("{tag}: interval must be > 0."));
+            }
+            if (f.app == "Exponential" || f.app == "Pareto") && (f.burst_time <= 0.0 || f.idle_time <= 0.0) {
+                errs.push(format!("{tag}: burst and idle times must be > 0."));
+            }
+            if f.app == "Pareto" && f.shape <= 1.0 {
+                errs.push(format!("{tag}: Pareto shape must be > 1."));
+            }
+        } else if f.proto == "Ping" {
+            if f.app != "Ping" {
+                errs.push(format!("{tag}: Ping flows use the Ping app."));
+            }
+            if f.interval.is_some_and(|v| v <= 0.0) {
+                errs.push(format!("{tag}: interval must be > 0."));
             }
         }
         if f.start < 0.0 || f.stop <= f.start {
@@ -233,6 +277,11 @@ pub fn validate(scene: &Scene) -> Vec<String> {
             } else if f.proto == "TCP" && !reachable(&adj, f.dst, f.src) {
                 errs.push(format!(
                     "Flow {}->{}: TCP needs a return path for ACKs (a one-way link blocks it).",
+                    f.src, f.dst
+                ));
+            } else if f.proto == "Ping" && !reachable(&adj, f.dst, f.src) {
+                errs.push(format!(
+                    "Flow {}->{}: Ping needs a return path for replies (a one-way link blocks it).",
                     f.src, f.dst
                 ));
             }
@@ -283,11 +332,40 @@ fn sink_class(variant: &str) -> &'static str {
     if variant == "TCP/Sack1" { "Agent/TCPSink/Sack1" } else { "Agent/TCPSink" }
 }
 
+const PING_RECV: &[&str] = &[
+    "Agent/Ping instproc recv {from rtt} {",
+    "    $self instvar node_",
+    "    puts \"node [$node_ id] received ping answer from $from with round-trip-time $rtt ms.\"",
+    "}",
+    "",
+];
+
+fn udp_app_vars(app: &str) -> (&'static str, &'static str) {
+    match app {
+        "Exponential" => ("exp", "Application/Traffic/Exponential"),
+        "Pareto" => ("par", "Application/Traffic/Pareto"),
+        _ => ("cbr", "Application/Traffic/CBR"),
+    }
+}
+
 fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<String>, nam_colors: bool) {
-    let (mut ntcp, mut nudp) = (0usize, 0usize);
+    let (mut ntcp, mut nudp, mut nping) = (0usize, 0usize, 0usize);
+    if scene.flows.iter().any(|f| f.proto == "Ping") {
+        push_all(l, PING_RECV);
+    }
     for (i, f) in scene.flows.iter().enumerate() {
         let (ag, sk, ap, app_cls);
-        if f.proto == "TCP" {
+        if f.proto == "Ping" {
+            let k = nping;
+            nping += 1;
+            ag = format!("ping{k}");
+            sk = format!("pingd{k}");
+            ap = String::new();
+            app_cls = "";
+            l.push(format!("# Flow {}: Ping  node {} -> node {}", i + 1, f.src, f.dst));
+            l.push(format!("set {ag} [new Agent/Ping]"));
+            l.push(format!("set {sk} [new Agent/Ping]"));
+        } else if f.proto == "TCP" {
             let k = ntcp;
             ntcp += 1;
             ag = format!("tcp{k}");
@@ -301,17 +379,27 @@ fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Strin
                     l.push(format!("${ag} set window_ {w}"));
                 }
             }
+            for (attr, val) in [("packetSize_", f.tcp_packet_size), ("maxcwnd_", f.max_cwnd),
+                                ("windowInit_", f.window_init), ("maxburst_", f.max_burst)] {
+                if let Some(v) = val {
+                    l.push(format!("${ag} set {attr} {v}"));
+                }
+            }
+            if let Some(t) = f.tcp_tick {
+                l.push(format!("${ag} set tcpTick_ {}", g(t)));
+            }
             app_cls = "Application/FTP";
         } else {
             let k = nudp;
             nudp += 1;
+            let (prefix, cls) = udp_app_vars(&f.app);
             ag = format!("udp{k}");
             sk = format!("null{k}");
-            ap = format!("cbr{k}");
-            l.push(format!("# Flow {}: UDP/CBR  node {} -> node {}", i + 1, f.src, f.dst));
+            ap = format!("{prefix}{k}");
+            app_cls = cls;
+            l.push(format!("# Flow {}: UDP/{}  node {} -> node {}", i + 1, f.app, f.src, f.dst));
             l.push(format!("set {ag} [new Agent/UDP]"));
             l.push(format!("set {sk} [new Agent/Null]"));
-            app_cls = "Application/Traffic/CBR";
         }
         if nam_colors {
             l.push(format!("${ag} set class_ {}", i + 1));
@@ -319,10 +407,40 @@ fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Strin
         l.push(format!("$ns attach-agent {} ${ag}", node_ref(f.src)));
         l.push(format!("$ns attach-agent {} ${sk}", node_ref(f.dst)));
         l.push(format!("$ns connect ${ag} ${sk}"));
+        if f.proto == "Ping" {
+            match f.interval {
+                None => l.push(format!("$ns at {} \"${ag} send\"", g(f.start))),
+                Some(iv) => {
+                    l.push(format!(
+                        "for {{set t {}}} {{$t < {}}} {{set t [expr {{$t + {}}}]}} {{",
+                        g(f.start), g(f.stop), g(iv)
+                    ));
+                    l.push(format!("    $ns at $t \"${ag} send\""));
+                    l.push("}".into());
+                }
+            }
+            l.push(String::new());
+            continue;
+        }
         l.push(format!("set {ap} [new {app_cls}]"));
         if f.proto == "UDP" {
             l.push(format!("${ap} set packetSize_ {}", f.packet_size));
-            l.push(format!("${ap} set rate_ {}", f.rate));
+            if f.app == "CBR" {
+                match f.interval {
+                    Some(iv) => l.push(format!("${ap} set interval_ {}", g(iv))),
+                    None => l.push(format!("${ap} set rate_ {}", f.rate)),
+                }
+                if f.random {
+                    l.push(format!("${ap} set random_ 1"));
+                }
+            } else {
+                l.push(format!("${ap} set burst_time_ {}", g(f.burst_time)));
+                l.push(format!("${ap} set idle_time_ {}", g(f.idle_time)));
+                l.push(format!("${ap} set rate_ {}", f.rate));
+                if f.app == "Pareto" {
+                    l.push(format!("${ap} set shape_ {}", g(f.shape)));
+                }
+            }
         }
         l.push(format!("${ap} attach-agent ${ag}"));
         l.push(format!("$ns at {} \"${ap} start\"", g(f.start)));
@@ -405,6 +523,14 @@ fn wireless(scene: &Scene) -> String {
     let r = |nid: i64| format!("$node_({})", idx[&nid]);
     let mut l: Vec<String> = Vec::new();
     push_all(&mut l, &["# Generated by ns2gen (wireless scenario)", ""]);
+    if !s.radio.is_empty() {
+        for (name, cls, note) in RADIO_PARAMS {
+            if let Some(v) = s.radio_value(name) {
+                l.push(format!("{cls} set {name} {v}  ;# {note}"));
+            }
+        }
+        l.push(String::new());
+    }
     let vals: Vec<(&str, String)> = vec![
         ("chan", s.channel.clone()), ("prop", s.prop.clone()), ("netif", s.phy.clone()),
         ("mac", s.mac.clone()), ("ifq", s.ifq.clone()), ("ll", s.ll.clone()),
@@ -421,14 +547,20 @@ fn wireless(scene: &Scene) -> String {
     push_all(&mut l, &[
         "$ns namtrace-all-wireless $namtrace $val(x) $val(y)", "",
         "set topo [new Topography]", "$topo load_flatgrid $val(x) $val(y)",
-        "create-god $val(nn)", "",
+        "create-god $val(nn)", "set chan [new $val(chan)]", "",
         "$ns node-config -adhocRouting $val(rp) \\", "    -llType $val(ll) \\",
         "    -macType $val(mac) \\", "    -ifqType $val(ifq) \\",
         "    -ifqLen $val(ifqlen) \\", "    -antType $val(ant) \\",
         "    -propType $val(prop) \\", "    -phyType $val(netif) \\",
-        "    -channelType $val(chan) \\", "    -topoInstance $topo \\",
-        "    -agentTrace ON \\", "    -routerTrace ON \\",
-        "    -macTrace OFF \\", "    -movementTrace ON", "",
+        "    -channel $chan \\", "    -topoInstance $topo \\",
+    ]);
+    let on = |b: bool| if b { "ON" } else { "OFF" };
+    l.push(format!("    -agentTrace {} \\", on(s.agent_trace)));
+    l.push(format!("    -routerTrace {} \\", on(s.router_trace)));
+    l.push(format!("    -macTrace {} \\", on(s.mac_trace)));
+    l.push(format!("    -movementTrace {}", on(s.movement_trace)));
+    push_all(&mut l, &[
+        "",
         "proc finish {} {", "    global ns tracefd namtrace",
         "    $ns flush-trace", "    close $tracefd", "    close $namtrace",
     ]);

@@ -7,8 +7,8 @@ from collections import defaultdict, deque
 from typing import Dict, List
 
 from .model import (
-    Scene, QUEUE_TYPES, TCP_VARIANTS, ROUTING, MAC_TYPES, PROP_MODELS,
-    IFQ_TYPES, ANTENNAS, PHY_TYPES, CHANNELS, LL_TYPES,
+    Scene, QUEUE_TYPES, TCP_VARIANTS, UDP_APPS, ROUTING, MAC_TYPES, PROP_MODELS,
+    IFQ_TYPES, ANTENNAS, PHY_TYPES, CHANNELS, LL_TYPES, RADIO_PARAMS, RADIO_RATES,
 )
 
 NAM_COLORS = ["Blue", "Red", "Green", "Orange", "Purple", "Brown", "Magenta", "Cyan"]
@@ -18,6 +18,8 @@ _BW_RE = re.compile(r"^\d+(\.\d+)?(b|Kb|Mb|Gb)$")
 _DELAY_RE = re.compile(r"^\d+(\.\d+)?(s|ms|us)$")
 _RATE_RE = re.compile(r"^\d+(\.\d+)?[kKmMgG]?$")
 _FILE_RE = re.compile(r"^[\w./-]+$")
+_NUM_RE = re.compile(r"^\d+(\.\d+)?([eE][-+]?\d+)?$", re.ASCII)
+RADIO_NAMES = [name for name, _, _ in RADIO_PARAMS]
 
 
 def g(v: float) -> str:
@@ -81,6 +83,7 @@ def validate(scene: Scene) -> List[str]:
                 errs.append(f"Unsupported option '{opt}'.")
         if s.ifq_len < 1:
             errs.append("Interface queue length must be >= 1.")
+        errs += radio_errors(s.radio)
         if s.width <= 0 or s.height <= 0:
             errs.append("Topology size must be > 0.")
         for m in scene.movements:
@@ -101,22 +104,39 @@ def validate(scene: Scene) -> List[str]:
             continue
         if f.src == f.dst:
             errs.append(f"{tag}: source and destination are the same.")
-        if f.proto not in ("TCP", "UDP"):
-            errs.append(f"{tag}: protocol must be TCP or UDP.")
+        if f.proto not in ("TCP", "UDP", "Ping"):
+            errs.append(f"{tag}: protocol must be TCP, UDP or Ping.")
         if f.proto == "TCP":
             if f.tcp_variant not in TCP_VARIANTS:
                 errs.append(f"{tag}: unknown TCP variant '{f.tcp_variant}'.")
             if f.app != "FTP":
                 errs.append(f"{tag}: TCP flows carry FTP.")
-            if f.window is not None and f.window < 1:
-                errs.append(f"{tag}: window must be >= 1.")
+            for val, name in ((f.window, "window"), (f.max_cwnd, "max cwnd"),
+                              (f.window_init, "initial window"), (f.max_burst, "max burst")):
+                if val is not None and val < 1:
+                    errs.append(f"{tag}: {name} must be >= 1.")
+            if f.tcp_packet_size is not None and not (1 <= f.tcp_packet_size <= 65535):
+                errs.append(f"{tag}: TCP packet size must be 1..65535.")
+            if f.tcp_tick is not None and f.tcp_tick <= 0:
+                errs.append(f"{tag}: TCP tick must be > 0.")
         elif f.proto == "UDP":
-            if f.app != "CBR":
-                errs.append(f"{tag}: UDP flows carry CBR.")
+            if f.app not in UDP_APPS:
+                errs.append(f"{tag}: UDP flows carry CBR, Exponential or Pareto.")
             if not _RATE_RE.match(f.rate):
                 errs.append(f"{tag}: rate '{f.rate}' invalid (e.g. 500k, 1m).")
             if not (1 <= f.packet_size <= 65535):
                 errs.append(f"{tag}: packet size must be 1..65535.")
+            if f.app == "CBR" and f.interval is not None and f.interval <= 0:
+                errs.append(f"{tag}: interval must be > 0.")
+            if f.app in ("Exponential", "Pareto") and (f.burst_time <= 0 or f.idle_time <= 0):
+                errs.append(f"{tag}: burst and idle times must be > 0.")
+            if f.app == "Pareto" and f.shape <= 1:
+                errs.append(f"{tag}: Pareto shape must be > 1.")
+        elif f.proto == "Ping":
+            if f.app != "Ping":
+                errs.append(f"{tag}: Ping flows use the Ping app.")
+            if f.interval is not None and f.interval <= 0:
+                errs.append(f"{tag}: interval must be > 0.")
         if f.start < 0 or f.stop <= f.start:
             errs.append(f"{tag}: need 0 <= start < stop.")
         if f.stop > s.stop_time:
@@ -135,6 +155,22 @@ def validate(scene: Scene) -> List[str]:
             elif f.proto == "TCP" and not _reachable(adj, f.dst, f.src):
                 errs.append(f"Flow {f.src}->{f.dst}: TCP needs a return path for ACKs "
                             f"(a one-way link blocks it).")
+            elif f.proto == "Ping" and not _reachable(adj, f.dst, f.src):
+                errs.append(f"Flow {f.src}->{f.dst}: Ping needs a return path for replies "
+                            f"(a one-way link blocks it).")
+    return errs
+
+
+def radio_errors(radio: Dict[str, str]) -> List[str]:
+    errs = []
+    for name, val in radio.items():
+        if name not in RADIO_NAMES:
+            errs.append(f"Unknown radio parameter '{name}'.")
+        elif name in RADIO_RATES:
+            if not _BW_RE.match(val):
+                errs.append(f"Radio parameter {name}: '{val}' invalid (e.g. 11Mb).")
+        elif not _NUM_RE.match(val) or float(val) <= 0:
+            errs.append(f"Radio parameter {name}: '{val}' must be a positive number.")
     return errs
 
 
@@ -175,11 +211,33 @@ def _sink_class(variant: str) -> str:
     return "Agent/TCPSink/Sack1" if variant == "TCP/Sack1" else "Agent/TCPSink"
 
 
+PING_RECV = [
+    "Agent/Ping instproc recv {from rtt} {",
+    "    $self instvar node_",
+    '    puts "node [$node_ id] received ping answer from $from with round-trip-time $rtt ms."',
+    "}",
+    "",
+]
+UDP_APP_VARS = {
+    "CBR": ("cbr", "Application/Traffic/CBR"),
+    "Exponential": ("exp", "Application/Traffic/Exponential"),
+    "Pareto": ("par", "Application/Traffic/Pareto"),
+}
+
+
 def _flow_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> None:
     """Shared agent/sink/app generation. node_ref(id) -> TCL node expression."""
-    counters = {"tcp": 0, "udp": 0}
+    counters = {"tcp": 0, "udp": 0, "ping": 0}
+    if any(f.proto == "Ping" for f in scene.flows):
+        lines += PING_RECV
     for i, f in enumerate(scene.flows):
-        if f.proto == "TCP":
+        if f.proto == "Ping":
+            k = counters["ping"]; counters["ping"] += 1
+            ag, sk = f"ping{k}", f"pingd{k}"
+            lines.append(f"# Flow {i + 1}: Ping  node {f.src} -> node {f.dst}")
+            lines.append(f"set {ag} [new Agent/Ping]")
+            lines.append(f"set {sk} [new Agent/Ping]")
+        elif f.proto == "TCP":
             k = counters["tcp"]; counters["tcp"] += 1
             ag, sk, ap = f"tcp{k}", f"sink{k}", f"ftp{k}"
             lines.append(f"# Flow {i + 1}: TCP/FTP  node {f.src} -> node {f.dst}")
@@ -187,23 +245,50 @@ def _flow_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> N
             lines.append(f"set {sk} [new {_sink_class(f.tcp_variant)}]")
             if f.window:
                 lines.append(f"${ag} set window_ {f.window}")
+            for attr, val in (("packetSize_", f.tcp_packet_size), ("maxcwnd_", f.max_cwnd),
+                              ("windowInit_", f.window_init), ("maxburst_", f.max_burst)):
+                if val is not None:
+                    lines.append(f"${ag} set {attr} {val}")
+            if f.tcp_tick is not None:
+                lines.append(f"${ag} set tcpTick_ {g(f.tcp_tick)}")
             app_cls = "Application/FTP"
         else:
             k = counters["udp"]; counters["udp"] += 1
-            ag, sk, ap = f"udp{k}", f"null{k}", f"cbr{k}"
-            lines.append(f"# Flow {i + 1}: UDP/CBR  node {f.src} -> node {f.dst}")
+            prefix, app_cls = UDP_APP_VARS[f.app]
+            ag, sk, ap = f"udp{k}", f"null{k}", f"{prefix}{k}"
+            lines.append(f"# Flow {i + 1}: UDP/{f.app}  node {f.src} -> node {f.dst}")
             lines.append(f"set {ag} [new Agent/UDP]")
             lines.append(f"set {sk} [new Agent/Null]")
-            app_cls = "Application/Traffic/CBR"
         if nam_colors:
             lines.append(f"${ag} set class_ {i + 1}")
         lines.append(f"$ns attach-agent {node_ref(f.src)} ${ag}")
         lines.append(f"$ns attach-agent {node_ref(f.dst)} ${sk}")
         lines.append(f"$ns connect ${ag} ${sk}")
+        if f.proto == "Ping":
+            if f.interval is None:
+                lines.append(f'$ns at {g(f.start)} "${ag} send"')
+            else:
+                lines += [f"for {{set t {g(f.start)}}} {{$t < {g(f.stop)}}} "
+                          f"{{set t [expr {{$t + {g(f.interval)}}}]}} {{",
+                          f'    $ns at $t "${ag} send"', "}"]
+            lines.append("")
+            continue
         lines.append(f"set {ap} [new {app_cls}]")
         if f.proto == "UDP":
             lines.append(f"${ap} set packetSize_ {f.packet_size}")
-            lines.append(f"${ap} set rate_ {f.rate}")
+            if f.app == "CBR":
+                if f.interval is not None:
+                    lines.append(f"${ap} set interval_ {g(f.interval)}")
+                else:
+                    lines.append(f"${ap} set rate_ {f.rate}")
+                if f.random:
+                    lines.append(f"${ap} set random_ 1")
+            else:
+                lines.append(f"${ap} set burst_time_ {g(f.burst_time)}")
+                lines.append(f"${ap} set idle_time_ {g(f.idle_time)}")
+                lines.append(f"${ap} set rate_ {f.rate}")
+                if f.app == "Pareto":
+                    lines.append(f"${ap} set shape_ {g(f.shape)}")
         lines.append(f"${ap} attach-agent ${ag}")
         lines.append(f'$ns at {g(f.start)} "${ap} start"')
         lines.append(f'$ns at {g(f.stop)} "${ap} stop"')
@@ -253,12 +338,21 @@ def _wired(scene: Scene) -> str:
     return "\n".join(L)
 
 
+def _on(flag: bool) -> str:
+    return "ON" if flag else "OFF"
+
+
 def _wireless(scene: Scene) -> str:
     s = scene.settings
     nodes = sorted(scene.nodes, key=lambda n: n.id)
     idx = {n.id: i for i, n in enumerate(nodes)}
     ref = lambda nid: f"$node_({idx[nid]})"
     L: List[str] = ["# Generated by ns2gen (wireless scenario)", ""]
+    if s.radio:
+        for name, cls, note in RADIO_PARAMS:
+            if name in s.radio:
+                L.append(f"{cls} set {name} {s.radio[name]}  ;# {note}")
+        L.append("")
     for key, val in (
         ("chan", s.channel), ("prop", s.prop), ("netif", s.phy), ("mac", s.mac),
         ("ifq", s.ifq), ("ll", s.ll), ("ant", s.antenna), ("ifqlen", s.ifq_len),
@@ -271,14 +365,14 @@ def _wireless(scene: Scene) -> str:
           f"set namtrace [open {s.nam_file} w]",
           "$ns namtrace-all-wireless $namtrace $val(x) $val(y)", "",
           "set topo [new Topography]", "$topo load_flatgrid $val(x) $val(y)",
-          "create-god $val(nn)", "",
+          "create-god $val(nn)", "set chan [new $val(chan)]", "",
           "$ns node-config -adhocRouting $val(rp) \\", "    -llType $val(ll) \\",
           "    -macType $val(mac) \\", "    -ifqType $val(ifq) \\",
           "    -ifqLen $val(ifqlen) \\", "    -antType $val(ant) \\",
           "    -propType $val(prop) \\", "    -phyType $val(netif) \\",
-          "    -channelType $val(chan) \\", "    -topoInstance $topo \\",
-          "    -agentTrace ON \\", "    -routerTrace ON \\",
-          "    -macTrace OFF \\", "    -movementTrace ON", "",
+          "    -channel $chan \\", "    -topoInstance $topo \\",
+          f"    -agentTrace {_on(s.agent_trace)} \\", f"    -routerTrace {_on(s.router_trace)} \\",
+          f"    -macTrace {_on(s.mac_trace)} \\", f"    -movementTrace {_on(s.movement_trace)}", "",
           "proc finish {} {", "    global ns tracefd namtrace",
           "    $ns flush-trace", "    close $tracefd", "    close $namtrace"]
     if s.run_nam:

@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "settings": {
+    "mode": "wireless",
+    "stop_time": 10,
+    "trace_file": "out.tr",
+    "nam_file": "out.nam",
+    "run_nam": false,
+    "width": 500,
+    "height": 500,
+    "routing": "AODV",
+    "mac": "Mac/802_11",
+    "prop": "Propagation/TwoRayGround",
+    "ifq": "Queue/DropTail/PriQueue",
+    "ifq_len": 50,
+    "antenna": "Antenna/OmniAntenna",
+    "phy": "Phy/WirelessPhy",
+    "channel": "Channel/WirelessChannel",
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
+  },
+  "nodes": [
+    {
+      "id": 0,
+      "x": 50,
+      "y": 50,
+      "label": ""
+    },
+    {
+      "id": 1,
+      "x": 200,
+      "y": 150,
+      "label": ""
+    },
+    {
+      "id": 2,
+      "x": 400,
+      "y": 150,
+      "label": ""
+    }
+  ],
+  "links": [],
+  "flows": [
+    {
+      "src": 0,
+      "dst": 2,
+      "proto": "Ping",
+      "tcp_variant": "TCP",
+      "app": "Ping",
+      "start": 1,
+      "stop": 9,
+      "packet_size": 1000,
+      "rate": "500k",
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": 2,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    },
+    {
+      "src": 2,
+      "dst": 1,
+      "proto": "UDP",
+      "tcp_variant": "TCP",
+      "app": "Pareto",
+      "start": 2,
+      "stop": 8,
+      "packet_size": 512,
+      "rate": "100k",
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    }
+  ],
+  "movements": [
+    {
+      "node": 1,
+      "time": 3,
+      "x": 220,
+      "y": 170,
+      "speed": 8
+    }
+  ]
+}

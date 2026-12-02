@@ -4,6 +4,7 @@ use crate::json::{self, Value};
 
 pub const QUEUE_TYPES: &[&str] = &["DropTail", "RED", "FQ", "SFQ", "DRR"];
 pub const TCP_VARIANTS: &[&str] = &["TCP", "TCP/Reno", "TCP/Newreno", "TCP/Vegas", "TCP/Sack1"];
+pub const UDP_APPS: &[&str] = &["CBR", "Exponential", "Pareto"];
 pub const ROUTING: &[&str] = &["AODV", "DSDV", "DSR", "TORA"];
 pub const MAC_TYPES: &[&str] = &["Mac/802_11", "Mac/Simple"];
 pub const PROP_MODELS: &[&str] = &["Propagation/TwoRayGround", "Propagation/FreeSpace", "Propagation/Shadowing"];
@@ -12,6 +13,21 @@ pub const ANTENNAS: &[&str] = &["Antenna/OmniAntenna"];
 pub const PHY_TYPES: &[&str] = &["Phy/WirelessPhy"];
 pub const CHANNELS: &[&str] = &["Channel/WirelessChannel"];
 pub const LL_TYPES: &[&str] = &["LL"];
+/// Optional radio parameters: (ns2 name, TCL class, comment). Written in this order, only when set.
+pub const RADIO_PARAMS: &[(&str, &str, &str)] = &[
+    ("Gt_", "Antenna/OmniAntenna", "transmit antenna gain"),
+    ("Gr_", "Antenna/OmniAntenna", "receive antenna gain"),
+    ("L_", "Phy/WirelessPhy", "system loss factor"),
+    ("freq_", "Phy/WirelessPhy", "frequency (Hz)"),
+    ("bandwidth_", "Phy/WirelessPhy", "data rate"),
+    ("Pt_", "Phy/WirelessPhy", "transmit power (W)"),
+    ("CPThresh_", "Phy/WirelessPhy", "collision threshold"),
+    ("CSThresh_", "Phy/WirelessPhy", "carrier sense threshold (W)"),
+    ("RXThresh_", "Phy/WirelessPhy", "receive power threshold (W)"),
+    ("dataRate_", "Mac/802_11", "rate for data frames"),
+    ("basicRate_", "Mac/802_11", "rate for control frames"),
+];
+pub const RADIO_RATES: &[&str] = &["bandwidth_", "dataRate_", "basicRate_"];
 
 const FORMAT_VERSION: f64 = 1.0;
 
@@ -53,12 +69,27 @@ pub struct Flow {
     pub packet_size: i64,
     pub rate: String,
     pub window: Option<i64>,
+    // TCP agent options; None = ns2 default, not written to the script
+    pub tcp_packet_size: Option<i64>,
+    pub max_cwnd: Option<i64>,
+    pub window_init: Option<i64>,
+    pub tcp_tick: Option<f64>,
+    pub max_burst: Option<i64>,
+    /// CBR: interval_ replaces rate_ when set. Ping: seconds between pings (None = one ping).
+    pub interval: Option<f64>,
+    pub random: bool,
+    pub burst_time: f64,
+    pub idle_time: f64,
+    pub shape: f64,
 }
 
 impl Flow {
     pub fn new(src: i64, dst: i64) -> Self {
         Flow { src, dst, proto: "TCP".into(), tcp_variant: "TCP".into(), app: "FTP".into(),
-               start: 1.0, stop: 4.0, packet_size: 1000, rate: "500k".into(), window: None }
+               start: 1.0, stop: 4.0, packet_size: 1000, rate: "500k".into(), window: None,
+               tcp_packet_size: None, max_cwnd: None, window_init: None, tcp_tick: None,
+               max_burst: None, interval: None, random: false, burst_time: 0.5, idle_time: 0.5,
+               shape: 1.5 }
     }
 }
 
@@ -89,6 +120,18 @@ pub struct Settings {
     pub phy: String,
     pub channel: String,
     pub ll: String,
+    pub agent_trace: bool,
+    pub router_trace: bool,
+    pub mac_trace: bool,
+    pub movement_trace: bool,
+    /// RADIO_PARAMS name -> value text, in file order (like a Python dict).
+    pub radio: Vec<(String, String)>,
+}
+
+impl Settings {
+    pub fn radio_value(&self, name: &str) -> Option<&str> {
+        self.radio.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
 }
 
 impl Default for Settings {
@@ -99,6 +142,8 @@ impl Default for Settings {
             prop: "Propagation/TwoRayGround".into(), ifq: "Queue/DropTail/PriQueue".into(), ifq_len: 50,
             antenna: "Antenna/OmniAntenna".into(), phy: "Phy/WirelessPhy".into(),
             channel: "Channel/WirelessChannel".into(), ll: "LL".into(),
+            agent_trace: true, router_trace: true, mac_trace: false, movement_trace: true,
+            radio: Vec::new(),
         }
     }
 }
@@ -196,6 +241,16 @@ impl Scene {
                 packet_size: int(f, "packet_size", Some(1000))?.unwrap_or(1000),
                 rate: string(f, "rate", "500k")?,
                 window: int(f, "window", None)?,
+                tcp_packet_size: int(f, "tcp_packet_size", None)?,
+                max_cwnd: int(f, "max_cwnd", None)?,
+                window_init: int(f, "window_init", None)?,
+                tcp_tick: opt_num(f, "tcp_tick")?,
+                max_burst: int(f, "max_burst", None)?,
+                interval: opt_num(f, "interval")?,
+                random: boolean(f, "random", false)?,
+                burst_time: num(f, "burst_time", 0.5)?,
+                idle_time: num(f, "idle_time", 0.5)?,
+                shape: num(f, "shape", 1.5)?,
             });
         }
         for m in arr(v, "movements")? {
@@ -231,8 +286,14 @@ impl Scene {
             ("phy".into(), st(&s.phy)),
             ("channel".into(), st(&s.channel)),
             ("ll".into(), st(&s.ll)),
+            ("agent_trace".into(), Value::Bool(s.agent_trace)),
+            ("router_trace".into(), Value::Bool(s.router_trace)),
+            ("mac_trace".into(), Value::Bool(s.mac_trace)),
+            ("movement_trace".into(), Value::Bool(s.movement_trace)),
+            ("radio".into(), Value::Obj(s.radio.iter().map(|(k, v)| (k.clone(), st(v))).collect())),
         ]);
         let opt = |x: Option<i64>| x.map_or(Value::Null, |v| Value::Num(v as f64));
+        let optf = |x: Option<f64>| x.map_or(Value::Null, Value::Num);
         Value::Obj(vec![
             ("format".into(), Value::Num(FORMAT_VERSION)),
             ("settings".into(), settings),
@@ -252,6 +313,16 @@ impl Scene {
                 ("app".into(), st(&x.app)), ("start".into(), n(x.start)), ("stop".into(), n(x.stop)),
                 ("packet_size".into(), n(x.packet_size as f64)), ("rate".into(), st(&x.rate)),
                 ("window".into(), opt(x.window)),
+                ("tcp_packet_size".into(), opt(x.tcp_packet_size)),
+                ("max_cwnd".into(), opt(x.max_cwnd)),
+                ("window_init".into(), opt(x.window_init)),
+                ("tcp_tick".into(), optf(x.tcp_tick)),
+                ("max_burst".into(), opt(x.max_burst)),
+                ("interval".into(), optf(x.interval)),
+                ("random".into(), Value::Bool(x.random)),
+                ("burst_time".into(), n(x.burst_time)),
+                ("idle_time".into(), n(x.idle_time)),
+                ("shape".into(), n(x.shape)),
             ])).collect())),
             ("movements".into(), Value::Arr(self.movements.iter().map(|x| Value::Obj(vec![
                 ("node".into(), n(x.node as f64)), ("time".into(), n(x.time)),
@@ -281,7 +352,31 @@ fn settings_from(v: &Value) -> Result<Settings, String> {
         phy: string(v, "phy", &d.phy)?,
         channel: string(v, "channel", &d.channel)?,
         ll: string(v, "ll", &d.ll)?,
+        agent_trace: boolean(v, "agent_trace", d.agent_trace)?,
+        router_trace: boolean(v, "router_trace", d.router_trace)?,
+        mac_trace: boolean(v, "mac_trace", d.mac_trace)?,
+        movement_trace: boolean(v, "movement_trace", d.movement_trace)?,
+        radio: radio_from(v)?,
     })
+}
+
+fn radio_from(v: &Value) -> Result<Vec<(String, String)>, String> {
+    let bad = || "'radio' must map parameter names to text values.".to_string();
+    let items = match v.get("radio") {
+        None => return Ok(Vec::new()),
+        Some(Value::Obj(items)) => items,
+        Some(_) => return Err(bad()),
+    };
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (k, val) in items {
+        let Value::Str(text) = val else { return Err(bad()) };
+        // a repeated key keeps its first position and its last value, like Python's json
+        match out.iter_mut().find(|(name, _)| name == k) {
+            Some(slot) => slot.1 = text.clone(),
+            None => out.push((k.clone(), text.clone())),
+        }
+    }
+    Ok(out)
 }
 
 fn arr<'a>(v: &'a Value, key: &str) -> Result<&'a [Value], String> {
@@ -296,6 +391,15 @@ fn num(v: &Value, key: &str, default: f64) -> Result<f64, String> {
     match v.get(key) {
         None => Ok(default),
         Some(Value::Num(n)) => Ok(*n),
+        Some(_) => Err(format!("'{key}' must be a number")),
+    }
+}
+
+/// Optional number field. `null`/missing -> `None`.
+fn opt_num(v: &Value, key: &str) -> Result<Option<f64>, String> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Num(n)) => Ok(Some(*n)),
         Some(_) => Err(format!("'{key}' must be a number")),
     }
 }

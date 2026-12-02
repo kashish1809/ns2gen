@@ -16,7 +16,12 @@
     "antenna": "Antenna/OmniAntenna",
     "phy": "Phy/WirelessPhy",
     "channel": "Channel/WirelessChannel",
-    "ll": "LL"
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {}
   },
   "nodes": [
     {
@@ -159,7 +164,17 @@
       "stop": 3.333333,
       "packet_size": 1000,
       "rate": "500k",
-      "window": 20
+      "window": 20,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 3,
@@ -171,7 +186,17 @@
       "stop": 4,
       "packet_size": 1000,
       "rate": "500k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 5,
@@ -183,7 +208,17 @@
       "stop": 5,
       "packet_size": 1000,
       "rate": "500k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 7,
@@ -195,7 +230,17 @@
       "stop": 6,
       "packet_size": 1000,
       "rate": "500k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 5,
@@ -207,7 +252,17 @@
       "stop": 12,
       "packet_size": 210,
       "rate": "1.5m",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 1,
@@ -219,7 +274,17 @@
       "stop": 10,
       "packet_size": 1000,
       "rate": "64k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 1,
@@ -231,7 +296,17 @@
       "stop": 8,
       "packet_size": 1000,
       "rate": "500k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 1,
@@ -243,7 +318,17 @@
       "stop": 8,
       "packet_size": 1000,
       "rate": "10",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 3,
@@ -255,7 +340,17 @@
       "stop": 10,
       "packet_size": 1000,
       "rate": "500k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 3,
@@ -267,7 +362,17 @@
       "stop": 10,
       "packet_size": 1000,
       "rate": "500k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     },
     {
       "src": 0,
@@ -279,7 +384,17 @@
       "stop": 10,
       "packet_size": 1000,
       "rate": "200k",
-      "window": null
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
     }
   ],
   "movements": []

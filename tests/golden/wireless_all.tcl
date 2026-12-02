@@ -23,6 +23,7 @@ $ns namtrace-all-wireless $namtrace $val(x) $val(y)
 set topo [new Topography]
 $topo load_flatgrid $val(x) $val(y)
 create-god $val(nn)
+set chan [new $val(chan)]
 
 $ns node-config -adhocRouting $val(rp) \
     -llType $val(ll) \
@@ -32,7 +33,7 @@ $ns node-config -adhocRouting $val(rp) \
     -antType $val(ant) \
     -propType $val(prop) \
     -phyType $val(netif) \
-    -channelType $val(chan) \
+    -channel $chan \
     -topoInstance $topo \
     -agentTrace ON \
     -routerTrace ON \

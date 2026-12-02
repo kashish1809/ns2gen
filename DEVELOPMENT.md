@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-11-12. Version 0.1.0 (pre-release).
+Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 
 ## Components
 
@@ -18,16 +18,36 @@ Last updated: 2026-11-12. Version 0.1.0 (pre-release).
 ## What has been verified
 
 - Python: 29 tests pass (generator, validation, geometry, undo, CLI).
-- Rust: 10 tests pass, including 13 golden scenes and 34 number-format cases compared
+- Rust: 10 tests pass, including 18 golden scenes and 34 number-format cases compared
   against Python output.
+- New flow panels (TCP options, UDP app switch, Ping) were driven from code on a real
+  display: right fields appear, app switch rebuilds the panel, undo restores it.
 - Real ns2 2.35 (Ubuntu 22.04 package, run in a container) accepted and ran:
   `wired_basic`, `wired_sparse_ids`, `wireless_basic`, `wireless_all`.
+- 2026-12-02, same ns2 2.35 container: `wired_all`, `wired_apps` and `wireless_apps` ran
+  with exit 0 and no Tcl errors. From the traces:
+  - TCP `packetSize_ 1460` gives 1500-byte packets on the wire.
+  - CBR `interval_ 0.005` with no `rate_` gives 1402 packets in 7 s; `random_ 1` spreads
+    the gaps from 2.5 ms to 7.5 ms.
+  - Ping: wired, 8 of 8 answered (one single, seven at 0.5 s steps); wireless, 4 of 4
+    answered over two AODV hops. The `recv` proc prints each round-trip time.
+- 2026-12-02, wireless radio settings (same container): all six wired and wireless golden
+  scenes ran with exit 0, and ns2 no longer prints "Please use -channel".
+  - `wireless_radio` uses the NSG2 802.11b values (about 22.5 m range). Node 1 relays
+    every ping between nodes 0 and 2 (31.6 m apart). With ns2's default radio, the same
+    layout pings directly. So the radio values take effect.
+  - Router trace OFF and MAC trace ON: the trace has MAC lines and no RTR lines.
+- Radio dialog, NSG2 values, and preset save/load were driven from code on a real display.
+  A preset with wrong types is rejected and leaves the scene unchanged.
 - Real ns2 found one bug: simplex links were treated as two-way by the validator.
   Fixed. Directed reachability is now checked, and TCP also needs a return path for ACKs.
 
 ## What has NOT been verified
 
-- `wired_all` after the simplex fix has not been rerun in ns2.
+- TCP `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_`: ns2 accepts them without error,
+  but their effect on the TCP trace was not measured.
+- Exponential and Pareto packet counts look plausible for their rates, but were not
+  compared against the expected distribution.
 - The GUI has never been looked at by the author of the code. It was only exercised with a
   stubbed Tkinter. Layout, fonts, cursor handling and dialogs are unchecked on a real display.
 - `packaging/install.sh` has been syntax-checked only.
@@ -40,13 +60,20 @@ Last updated: 2026-11-12. Version 0.1.0 (pre-release).
 Done:
 - Wired: nodes, duplex and simplex links, queue type and limit, NAM layout hints
   (`orient`), NAM flow colours.
-- Agents and applications: TCP (Tahoe, Reno, Newreno, Vegas, Sack1) with FTP; UDP with CBR.
+- Agents and applications: TCP (Tahoe, Reno, Newreno, Vegas, Sack1) with FTP; UDP with CBR,
+  Exponential or Pareto; Ping (one ping, or one every N seconds).
+- TCP options: `packetSize_`, `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_` (written
+  only when set). CBR options: `interval_` (replaces `rate_`), `random_`.
 - Wireless: `node-config` (AODV, DSDV, DSR, TORA; 802.11 or simple MAC; three propagation
   models), flat grid topography, node positions, `setdest` movements.
+- Wireless radio: optional `Gt_`, `Gr_`, `L_`, `freq_`, `bandwidth_`, `Pt_`, `CPThresh_`,
+  `CSThresh_`, `RXThresh_`, `dataRate_`, `basicRate_` (written only when set; one click
+  fills NSG2's 802.11b values). Agent, router, MAC and movement trace switches.
+  Wireless presets save and load as JSON. The channel is passed with `-channel`.
 - Live validation with precise messages.
 
 Not done:
-- Applications: Telnet, Exponential, Pareto, CBR options such as random start, interval.
+- Applications: Telnet.
 - LAN nodes, multicast, wired-cum-wireless (base stations), mixed topologies.
 - Error models, link failures (`rtmodel`), custom routing protocol choice for wired
   (`rtproto`), per-link queue parameters (RED thresholds).
@@ -56,7 +83,8 @@ Not done:
 ## Known gaps and risks
 
 - Wireless scenes can produce very large trace files (a 33 s, 4-node DSDV run gave about
-  480k lines). Consider a trace-detail option.
+  480k lines). Turning off router or MAC trace helps.
+- Radio values are passed to ns2 as typed (after a number/unit check), not reformatted.
 - The `propagation` and `antenna` choices are single-entry lists for some options, which
   makes those dropdowns look pointless until more values are added.
 - Node ids are re-indexed from 0 in the TCL output, sorted by id. Labels appear as comments.
@@ -67,11 +95,11 @@ Not done:
 ## Roadmap
 
 1. **Verify what exists**
-   - Rerun `wired_all` in ns2. Run CI on GitHub and fix the ns2 job.
+   - Run CI on GitHub and fix the ns2 job.
    - Open the GUI on a real display, fix visible bugs, add screenshots to the README.
    - Try `packaging/install.sh` on Ubuntu, Fedora and Arch.
 2. **More ns2 features** (each needs a golden scene, a Rust port, and an ns2 run)
-   - Telnet, Exponential, Pareto applications
+   - Telnet application
    - Link failures, error models
    - RED parameters, rtproto choice
    - LAN nodes

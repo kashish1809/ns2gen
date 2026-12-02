@@ -1,0 +1,7 @@
+Radio parameter Pt_: '0' must be a positive number.
+Radio parameter RXThresh_: '-1e-9' must be a positive number.
+Radio parameter freq_: '2.4GHz' must be a positive number.
+Radio parameter dataRate_: '11' invalid (e.g. 11Mb).
+Unknown radio parameter 'Foo_'.
+Radio parameter Gt_: '1e' must be a positive number.
+Radio parameter L_: '1.0; exec rm' must be a positive number.

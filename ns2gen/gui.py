@@ -1,6 +1,7 @@
 """Tkinter GUI for ns2gen. Standard library only."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import queue
@@ -17,9 +18,9 @@ from .geometry import Viewport, dist_point_segment, nice_step, offset_segment, t
 from .history import History
 from .model import (
     ANTENNAS, CHANNELS, IFQ_TYPES, LL_TYPES, MAC_TYPES, PHY_TYPES, PROP_MODELS,
-    QUEUE_TYPES, ROUTING, TCP_VARIANTS, Flow, Link, Movement, Scene,
+    QUEUE_TYPES, RADIO_80211B, RADIO_PARAMS, ROUTING, TCP_VARIANTS, UDP_APPS, Flow, Link, Movement, Scene,
 )
-from .tclgen import NAM_COLORS, generate, validate
+from .tclgen import NAM_COLORS, generate, radio_errors, validate
 
 NODE_R = 15
 FLOW_OFFSET = 14
@@ -29,7 +30,8 @@ TOOLS = [
     ("node", "Add Node"),
     ("link", "Add Link"),
     ("tcp", "TCP Flow (FTP)"),
-    ("udp", "UDP Flow (CBR)"),
+    ("udp", "UDP Flow"),
+    ("ping", "Ping"),
     ("delete", "Delete"),
 ]
 TOOL_HINTS = {
@@ -38,10 +40,11 @@ TOOL_HINTS = {
     "link": "Click two nodes to connect them.",
     "tcp": "Click source node, then destination node.",
     "udp": "Click source node, then destination node.",
+    "ping": "Click source node, then destination node.",
     "delete": "Click a node, link or flow to delete it.",
 }
 TOOL_CURSORS = {"select": "arrow", "node": "crosshair", "link": "crosshair",
-                "tcp": "crosshair", "udp": "crosshair", "delete": "X_cursor"}
+                "tcp": "crosshair", "udp": "crosshair", "ping": "crosshair", "delete": "X_cursor"}
 DEFAULT_SIZE = {"wired": (800.0, 600.0), "wireless": (500.0, 500.0)}
 
 
@@ -164,6 +167,11 @@ class App(tk.Tk):
         m.add_cascade(label="Edit", menu=e)
         s = tk.Menu(m, tearoff=0)
         s.add_command(label="Simulation settings...", accelerator="Ctrl+,", command=self.edit_settings)
+        s.add_command(label="Wireless radio and traces...", command=self.edit_radio)
+        s.add_command(label="Use NSG2 802.11b radio values", command=self.use_80211b)
+        s.add_command(label="Load wireless preset...", command=self.load_preset)
+        s.add_command(label="Save wireless preset...", command=self.save_preset)
+        s.add_separator()
         s.add_command(label="Run with ns2", accelerator="Ctrl+R", command=self.run_ns)
         m.add_cascade(label="Simulation", menu=s)
         h = tk.Menu(m, tearoff=0)
@@ -377,7 +385,7 @@ class App(tk.Tk):
             color = NAM_COLORS[i % len(NAM_COLORS)].lower()
             c.create_line(*seg, dash=(6, 3), width=3 if selected else 2, fill=color, arrow="last")
             c.create_text((seg[0] + seg[2]) / 2, (seg[1] + seg[3]) / 2 - 8, fill=color,
-                          text=f"{f.proto}/{f.app}")
+                          text="Ping" if f.proto == "Ping" else f"{f.proto}/{f.app}")
             self.hit_flows.append((f, seg))
 
         for n in sc.nodes:
@@ -427,7 +435,7 @@ class App(tk.Tk):
             self.after_idle(self.build_props)
         elif t == "link":
             self.two_click(hit, self.make_link)
-        elif t in ("tcp", "udp"):
+        elif t in ("tcp", "udp", "ping"):
             self.two_click(hit, lambda a, b: self.make_flow(a, b, t))
         elif t == "delete":
             if hit:
@@ -491,6 +499,8 @@ class App(tk.Tk):
         self.push()
         if kind == "tcp":
             f = Flow(a, b, "TCP", "TCP", "FTP", start, stop)
+        elif kind == "ping":
+            f = Flow(a, b, "Ping", app="Ping", start=start, stop=stop, interval=1.0)
         else:
             f = Flow(a, b, "UDP", app="CBR", start=start, stop=stop)
         self.scene.flows.append(f)
@@ -555,16 +565,44 @@ class App(tk.Tk):
             self.add_check(row, "Duplex", obj, "duplex"); row += 1
         elif kind == "flow":
             self.add_static(row, "Flow", f"{obj.src} -> {obj.dst}"); row += 1
-            self.add_static(row, "Type", f"{obj.proto} / {obj.app}"); row += 1
             if obj.proto == "TCP":
+                self.add_static(row, "Type", f"{obj.proto} / {obj.app}"); row += 1
                 self.add_combo(row, "TCP variant", TCP_VARIANTS, self.getter(obj, "tcp_variant"),
                                self.setter(obj, "tcp_variant", str)); row += 1
-                self.add_entry(row, "Window", self.getter(obj, "window"),
-                               self.setter(obj, "window", int, allow_empty=True)); row += 1
+                # blank = ns2 default
+                for name, label, conv in (("window", "Window", int), ("tcp_packet_size", "Packet size", int),
+                                          ("max_cwnd", "Max cwnd", int), ("window_init", "Initial window", int),
+                                          ("tcp_tick", "TCP tick (s)", float), ("max_burst", "Max burst", int)):
+                    self.add_entry(row, label, self.getter(obj, name),
+                                   self.setter(obj, name, conv, allow_empty=True)); row += 1
+            elif obj.proto == "Ping":
+                self.add_static(row, "Type", "Ping"); row += 1
+                self.add_entry(row, "Interval (s)", self.getter(obj, "interval"),
+                               self.setter(obj, "interval", float, allow_empty=True)); row += 1
             else:
+                set_app = self.setter(obj, "app", str)
+
+                def change_app(v, set_app=set_app):
+                    set_app(v)
+                    self.after_idle(self.build_props)  # fields depend on the app
+
+                self.add_combo(row, "Application", UDP_APPS, self.getter(obj, "app"), change_app); row += 1
                 self.add_entry(row, "Packet size", self.getter(obj, "packet_size"),
                                self.setter(obj, "packet_size", int)); row += 1
-                self.add_entry(row, "Rate", self.getter(obj, "rate"), self.setter(obj, "rate", str)); row += 1
+                if obj.app == "CBR":
+                    self.add_entry(row, "Rate", self.getter(obj, "rate"), self.setter(obj, "rate", str)); row += 1
+                    self.add_entry(row, "Interval (s)", self.getter(obj, "interval"),
+                                   self.setter(obj, "interval", float, allow_empty=True)); row += 1
+                    self.add_check(row, "Random", obj, "random"); row += 1
+                else:
+                    self.add_entry(row, "Rate", self.getter(obj, "rate"), self.setter(obj, "rate", str)); row += 1
+                    self.add_entry(row, "Burst time (s)", self.getter(obj, "burst_time"),
+                                   self.setter(obj, "burst_time", float)); row += 1
+                    self.add_entry(row, "Idle time (s)", self.getter(obj, "idle_time"),
+                                   self.setter(obj, "idle_time", float)); row += 1
+                    if obj.app == "Pareto":
+                        self.add_entry(row, "Shape", self.getter(obj, "shape"),
+                                       self.setter(obj, "shape", float)); row += 1
             self.add_entry(row, "Start (s)", self.getter(obj, "start"), self.setter(obj, "start", float)); row += 1
             self.add_entry(row, "Stop (s)", self.getter(obj, "stop"), self.setter(obj, "stop", float)); row += 1
 
@@ -769,6 +807,66 @@ class App(tk.Tk):
         self.sel = None
         self.dirty = True
         self.refresh_all()
+
+    def edit_radio(self):
+        s = self.scene.settings
+        traces = [("agent_trace", "Agent trace"), ("router_trace", "Router trace"),
+                  ("mac_trace", "MAC trace"), ("movement_trace", "Movement trace")]
+        fields = [(k, label, "check", getattr(s, k), None) for k, label in traces]
+        # blank = ns2 default, not written to the script
+        fields += [(name, f"{name} ({note})", "entry", s.radio.get(name, ""), None)
+                   for name, _, note in RADIO_PARAMS]
+
+        def radio_of(v):
+            return {name: v[name].strip() for name, _, _ in RADIO_PARAMS if v[name].strip()}
+
+        r = ask_form(self, "Wireless radio and traces (blank = ns2 default)", fields,
+                     lambda v: "\n".join(radio_errors(radio_of(v))) or None)
+        if not r:
+            return
+        self.push()
+        for k, _ in traces:
+            setattr(s, k, bool(r[k]))
+        s.radio = radio_of(r)
+        self.changed()
+
+    def use_80211b(self):
+        self.push()
+        self.scene.settings.radio = dict(RADIO_80211B)
+        self.changed()
+        self.status_msg("Radio set to NSG2 802.11b values: range is about 22.5 m, place nodes closer.")
+
+    def load_preset(self):
+        p = filedialog.askopenfilename(parent=self, filetypes=[("Wireless preset", "*.json"), ("All", "*")])
+        if not p:
+            return
+        try:
+            with open(p, "r", encoding="utf-8") as fh:
+                d = json.load(fh)
+            if not isinstance(d, dict):
+                raise ValueError("A preset file must hold a JSON object.")
+            trial = copy.deepcopy(self.scene.settings)
+            trial.apply_preset(d)  # fails before touching the scene
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Cannot load preset", str(e), parent=self)
+            return
+        self.push()
+        self.scene.settings.apply_preset(d)
+        self.changed()
+        self.status_msg(f"Loaded wireless preset {os.path.basename(p)}")
+
+    def save_preset(self):
+        p = filedialog.asksaveasfilename(parent=self, defaultextension=".json",
+                                         filetypes=[("Wireless preset", "*.json")])
+        if not p:
+            return
+        try:
+            with open(p, "w", encoding="utf-8") as fh:
+                json.dump(self.scene.settings.preset(), fh, indent=2)
+        except OSError as e:
+            messagebox.showerror("Cannot save preset", str(e), parent=self)
+            return
+        self.status_msg(f"Saved wireless preset {os.path.basename(p)}")
 
     # --------------------------------------------------------------- files
     def confirm_discard(self) -> bool:
