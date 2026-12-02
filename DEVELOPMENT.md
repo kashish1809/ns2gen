@@ -39,8 +39,8 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   - Router trace OFF and MAC trace ON: the trace has MAC lines and no RTR lines.
 - Radio dialog, NSG2 values, and preset save/load were driven from code on a real display.
   A preset with wrong types is rejected and leaves the scene unchanged.
-- `nam-end-wireless`: all four wireless golden scenes ran in ns2 2.35 with exit 0; the nam
-  file gains a final `W -t <stop>` line, so nam's timeline reaches the stop time.
+- The final `W` line: all four wireless golden scenes ran in ns2 2.35 with exit 0 and their
+  nam files end with it.
 - Radio range: ns2 defaults give 250.0 m and 550.0 m, ns2's documented values. NSG2 values
   give 22.5 m, consistent with the `wireless_radio` ns2 run (18 m and 15 m hops work,
   31.6 m does not).
@@ -54,6 +54,18 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   2026-12-02 for commit 30e11ac. The ns2 job runs the wired and wireless golden scenes
   through ns2 2.35 on Ubuntu 22.04 and fails on Tcl errors.
 
+- 2026-12-02, nam 1.15 (Ubuntu 22.04 container, virtual display): `wired_apps`, `wired_all`,
+  `wireless_apps`, `wireless_radio` and `wireless_all` opened. Wired layout, packets and
+  flow colours show. `wireless_apps` was played to the end and node 1 moves as scripted.
+  - Wireless scripts end the nam file with `W -t <stop> -x <width> -y <height>`. nam plays to
+    10 s with it and to 7.5 s without it, and prints no error. ns2's own `nam-end-wireless`
+    leaves out the size, which nam rejects with `Missing required flag -x`.
+  - nam bug, not fixed here: after a jump in time it starts earlier movements late, so nodes
+    are in the wrong place. Playing from the start is correct.
+  - Ubuntu's nam crashes at startup with Tk 8.6.12: it replaces `source` with a version
+    that rejects `-encoding`. The test used a copy of the Tk library without that option
+    (`TK_LIBRARY`). A file made without ns2gen crashed the same way.
+
 ## What has NOT been verified
 
 - TCP `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_`: ns2 accepts them without error,
@@ -63,7 +75,7 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 - The GUI has never been looked at by the author of the code. It was only exercised with a
   stubbed Tkinter. Layout, fonts, cursor handling and dialogs are unchecked on a real display.
 - `packaging/install.sh` has been syntax-checked only.
-- Output opened in `nam` (the visual player) has not been checked.
+- In `nam`, wireless packets were not checked closely; wired packets and colours were seen.
 
 ## Feature coverage (generated TCL)
 
@@ -76,7 +88,7 @@ Done:
   only when set). CBR options: `interval_` (replaces `rate_`), `random_`.
 - Wireless: `node-config` (AODV, DSDV, DSR, TORA; 802.11 or simple MAC; three propagation
   models), flat grid topography, node positions, `setdest` movements,
-  `nam-end-wireless` at the stop time.
+  nam end time at the stop time.
 - Wireless radio: optional `Gt_`, `Gr_`, `L_`, `freq_`, `bandwidth_`, `Pt_`, `CPThresh_`,
   `CSThresh_`, `RXThresh_`, `dataRate_`, `basicRate_` (written only when set; one click
   fills NSG2's 802.11b values). Agent, router, MAC and movement trace switches.
@@ -96,7 +108,8 @@ GUI helpers (Python only):
 - Wireless movement preview: a time slider and Play button under the canvas move nodes
   along their `setdest` paths (straight line, constant speed, stop on arrival, a later
   move takes over), and the range overlay follows them. Nodes cannot be dragged while
-  the slider is above 0. The motion math is unit-tested, not compared with ns2 itself.
+  the slider is above 0. The motion math is unit-tested and matches one
+  position ns2 wrote to a nam file (483.996, 363.005).
 
 Trace analysis (`ns2gen/trace.py`, Python only, not in the Rust port):
 - Packet counts by event, layer, type and node (like NSG2's packet counter).

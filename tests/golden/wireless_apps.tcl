@@ -105,7 +105,7 @@ $ns at 8 "$par0 stop"
 for {set i 0} {$i < $val(nn)} {incr i} {
     $ns at $val(stop) "$node_($i) reset"
 }
-$ns at $val(stop) "$ns nam-end-wireless $val(stop)"
+$ns at $val(stop) "puts $namtrace {W -t $val(stop) -x $val(x) -y $val(y)}"
 $ns at $val(stop) "finish"
 puts "Starting simulation..."
 $ns run
