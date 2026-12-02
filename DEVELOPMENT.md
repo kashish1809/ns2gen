@@ -13,11 +13,11 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 | Rust core (model, JSON, validation, TCL, CLI) | Done | `rust/`, matches Python byte for byte |
 | Rust GUI | Not started | Plan: egui |
 | Packaging (install script, .desktop, icon) | Written, untested | `packaging/` |
-| CI | Written, never run | `.github/workflows/ci.yml` |
+| CI | Passing on GitHub | `.github/workflows/ci.yml` |
 
 ## What has been verified
 
-- Python: 29 tests pass (generator, validation, geometry, undo, CLI).
+- Python: 53 tests pass with pytest (generator, validation, geometry, undo, CLI).
 - Rust: 10 tests pass, including 18 golden scenes and 34 number-format cases compared
   against Python output.
 - New flow panels (TCP options, UDP app switch, Ping) were driven from code on a real
@@ -42,6 +42,10 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 - Real ns2 found one bug: simplex links were treated as two-way by the validator.
   Fixed. Directed reachability is now checked, and TCP also needs a return path for ACKs.
 
+- CI on GitHub (python, rust and ns2 jobs) passed on every push so far, last on
+  2026-12-02 for commit 30e11ac. The ns2 job runs the wired and wireless golden scenes
+  through ns2 2.35 on Ubuntu 22.04 and fails on Tcl errors.
+
 ## What has NOT been verified
 
 - TCP `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_`: ns2 accepts them without error,
@@ -51,8 +55,6 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
 - The GUI has never been looked at by the author of the code. It was only exercised with a
   stubbed Tkinter. Layout, fonts, cursor handling and dialogs are unchecked on a real display.
 - `packaging/install.sh` has been syntax-checked only.
-- The CI workflow has never run. Its ns2 job greps output for error patterns and may
-  need tuning.
 - Output opened in `nam` (the visual player) has not been checked.
 
 ## Feature coverage (generated TCL)
@@ -95,7 +97,6 @@ Not done:
 ## Roadmap
 
 1. **Verify what exists**
-   - Run CI on GitHub and fix the ns2 job.
    - Open the GUI on a real display, fix visible bugs, add screenshots to the README.
    - Try `packaging/install.sh` on Ubuntu, Fedora and Arch.
 2. **More ns2 features** (each needs a golden scene, a Rust port, and an ns2 run)
