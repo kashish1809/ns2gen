@@ -71,6 +71,12 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   was replaced by a stub there. The real image build and the `ns` and `nam` launchers were
   tested on CachyOS (Arch based) with podman, with nam on the real screen.
 
+- 2026-12-02, older releases: the same installer test passes on Ubuntu 20.04 (Python 3.8) and
+  Debian 11 (Python 3.9; its security packages are gone from deb.debian.org, so only `main`
+  was used). With real Docker 26.1.3 inside an Ubuntu 20.04 container, `--with-ns2` built the
+  image, `wired_apps` and `wireless_apps` ran, and nam opened on a virtual screen. That run
+  found that nam needs a writable HOME under Docker; the launcher now sets it.
+
 ## What has NOT been verified
 
 - TCP `maxcwnd_`, `windowInit_`, `tcpTick_`, `maxburst_`: ns2 accepts them without error,
@@ -79,10 +85,9 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   compared against the expected distribution.
 - The GUI has never been looked at by the author of the code. It was only exercised with a
   stubbed Tkinter. Layout, fonts, cursor handling and dialogs are unchecked on a real display.
-- Older releases (Ubuntu 20.04, Debian 11) and Python 3.8: the code parses as Python 3.7 and
-  3.8 syntax, but it was not run there.
+- The GUI on Python 3.8 and 3.9 (only install, export and `import tkinter` were run there).
 - `install.sh --with-ns2` end to end (real podman) on Ubuntu, Debian and Fedora desktops; the
-  docker path; the app menu entry; openSUSE.
+  app menu entry; openSUSE.
 - In `nam`, wireless packets were not checked closely; wired packets and colours were seen.
 
 ## Feature coverage (generated TCL)

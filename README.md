@@ -25,10 +25,10 @@ Then, from this folder:
 ./packaging/install.sh --uninstall
 ```
 
-`--with-ns2` runs ns2 and nam in a small Ubuntu container, so they work the same on every
+`--with-ns2` runs ns2 and nam in a small Ubuntu container (about 120 MB), so they work the same on every
 distro. It adds `ns` and `nam` commands to `~/.local/bin` (make sure that is in your PATH).
 If your release has no podman
-(such as Ubuntu 20.04), the installer uses Docker instead (not tested). nam needs a screen with X11 or XWayland.
+(such as Ubuntu 20.04), the installer uses Docker instead. nam needs a screen with X11 or XWayland.
 
 No install needed to just try it: `python3 -m ns2gen`.
 
