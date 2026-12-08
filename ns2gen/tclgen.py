@@ -477,6 +477,32 @@ def _wired(scene: Scene) -> str:
     return "\n".join(L)
 
 
+def _nam_positions(scene: Scene, nodes, stop: float):
+    """Each moving node's position every second, and where it stops, as ns2 moves it:
+    straight at constant speed, stopping on arrival, a later setdest taking over.
+    sqrt, not hypot, so Python and Rust give the same bits."""
+    out = []
+    for i, n in enumerate(nodes):
+        moves = sorted((m for m in scene.movements if m.node == n.id), key=lambda m: m.time)
+        x, y = n.x, n.y
+        for j, m in enumerate(moves):
+            end = min(moves[j + 1].time if j + 1 < len(moves) else stop, stop)
+            dx, dy = m.x - x, m.y - y
+            d = math.sqrt(dx * dx + dy * dy)
+            if d == 0:
+                continue
+            u, v, travel = m.speed * dx / d, m.speed * dy / d, d / m.speed
+            k = 1
+            while k < travel and m.time + k < end:
+                out.append((m.time + k, i, x + u * k, y + v * k, u, v, travel - k))
+                k += 1
+            if m.time + travel < end:
+                out.append((m.time + travel, i, m.x, m.y, 0.0, 0.0, 0.0))
+            dt = min(travel, end - m.time)
+            x, y = x + u * dt, y + v * dt
+    return sorted(out, key=lambda a: (a[0], a[1]))
+
+
 def _on(flag: bool) -> str:
     return "ON" if flag else "OFF"
 
@@ -531,6 +557,13 @@ def _wireless(scene: Scene) -> str:
     for m in sorted(scene.movements, key=lambda m: m.time):
         L.append(f'$ns at {g(m.time)} "{ref(m.node)} setdest {g(m.x)} {g(m.y)} {g(m.speed)}"')
     if scene.movements:
+        L.append("")
+    anchors = _nam_positions(scene, nodes, s.stop_time)
+    if anchors:
+        L.append("# nam does not replay earlier movements after a jump in time: give it positions")
+        for t, i, x, y, u, v, rest in anchors:
+            L.append(f'$ns at {g(t)} "puts $namtrace {{n -t {g(t)} -s {i} -x {g(x)} -y {g(y)} '
+                     f'-U {g(u)} -V {g(v)} -T {g(rest)}}}"')
         L.append("")
 
     _flow_block(scene, ref, L, nam_colors=False)

@@ -60,8 +60,9 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   - Wireless scripts end the nam file with `W -t <stop> -x <width> -y <height>`. nam plays to
     10 s with it and to 7.5 s without it, and prints no error. ns2's own `nam-end-wireless`
     leaves out the size, which nam rejects with `Missing required flag -x`.
-  - nam bug, not fixed here: after a jump in time it starts earlier movements late, so nodes
-    are in the wrong place. Playing from the start is correct.
+  - nam does not replay earlier movements after a jump in time. Wireless scripts now write each
+    moving node's position to the nam file every second and on arrival, so after a jump nodes
+    sit where ns2 put them (checked at 20 s and 30 s in `wireless_all`, 2026-12-08).
   - Ubuntu's nam crashes at startup with Tk 8.6.12: it replaces `source` with a version
     that rejects `-encoding`. The test used a copy of the Tk library without that option
     (`TK_LIBRARY`). A file made without ns2gen crashed the same way.
@@ -94,6 +95,9 @@ Last updated: 2026-12-02. Version 0.1.0 (pre-release).
   and stable, the `.rpm` on Fedora latest, and the Arch package on Arch latest. In clean
   containers each installs, opens its window (virtual screen), exports a script and removes
   cleanly. `ns2gen-setup-ns2` ran there with a stub podman.
+
+- 2026-12-08, `ns2gen-setup-ns2` with real podman (temporary HOME) built the image and installed
+  `ns` and `nam`; a wireless scene ran through them.
 
 ## What has NOT been verified
 

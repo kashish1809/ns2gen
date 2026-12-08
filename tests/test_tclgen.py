@@ -263,6 +263,19 @@ def test_cbq_link_gets_classes():
     assert generate(sc).count("$cbql bind") == 1
 
 
+def test_nam_positions_follow_movement():
+    sc = wireless_scene()  # node 1 leaves (250, 250) at t=3 for (400, 400) at 8 m/s
+    lines = [l for l in generate(sc).splitlines() if "puts $namtrace {n" in l]
+    assert lines[0] == ('$ns at 4 "puts $namtrace {n -t 4 -s 1 -x 255.657 -y 255.657 '
+                        '-U 5.65685 -V 5.65685 -T 25.5165}"')
+    assert lines[-1].startswith('$ns at 9 ')        # stops at the simulation end (10 s)
+    sc.movements[0].speed = 100                      # arrives after 2.12 s
+    lines = [l for l in generate(sc).splitlines() if "puts $namtrace {n" in l]
+    assert len(lines) == 3 and "-x 400 -y 400 -U 0 -V 0 -T 0" in lines[-1]
+    sc.movements = []
+    assert "puts $namtrace {n" not in generate(sc)
+
+
 def test_wireless_validation():
     sc = wireless_scene()
     sc.nodes[0].x = 9999

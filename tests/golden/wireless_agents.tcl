@@ -71,6 +71,12 @@ $ns initial_node_pos $node_(2) 30
 
 $ns at 3 "$node_(1) setdest 220 170 8"
 
+# nam does not replay earlier movements after a jump in time: give it positions
+$ns at 4 "puts $namtrace {n -t 4 -s 1 -x 205.657 -y 155.657 -U 5.65685 -V 5.65685 -T 2.53553}"
+$ns at 5 "puts $namtrace {n -t 5 -s 1 -x 211.314 -y 161.314 -U 5.65685 -V 5.65685 -T 1.53553}"
+$ns at 6 "puts $namtrace {n -t 6 -s 1 -x 216.971 -y 166.971 -U 5.65685 -V 5.65685 -T 0.535534}"
+$ns at 6.53553 "puts $namtrace {n -t 6.53553 -s 1 -x 220 -y 170 -U 0 -V 0 -T 0}"
+
 Agent/Ping instproc recv {from rtt} {
     $self instvar node_
     puts "node [$node_ id] received ping answer from $from with round-trip-time $rtt ms."

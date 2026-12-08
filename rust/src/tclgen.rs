@@ -712,6 +712,41 @@ fn wired(scene: &Scene) -> String {
     l.join("\n")
 }
 
+type Anchor = (f64, usize, f64, f64, f64, f64, f64);
+
+/// Each moving node's position every second, and where it stops, as ns2 moves it.
+/// Mirrors _nam_positions in tclgen.py (sqrt, not hypot, for identical bits).
+fn nam_positions(scene: &Scene, nodes: &[&Node], stop: f64) -> Vec<Anchor> {
+    let mut out: Vec<Anchor> = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        let mut moves: Vec<&Movement> = scene.movements.iter().filter(|m| m.node == n.id).collect();
+        moves.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+        let (mut x, mut y) = (n.x, n.y);
+        for (j, m) in moves.iter().enumerate() {
+            let end = moves.get(j + 1).map_or(stop, |next| next.time).min(stop);
+            let (dx, dy) = (m.x - x, m.y - y);
+            let d = (dx * dx + dy * dy).sqrt();
+            if d == 0.0 {
+                continue;
+            }
+            let (u, v, travel) = (m.speed * dx / d, m.speed * dy / d, d / m.speed);
+            let mut k = 1.0;
+            while k < travel && m.time + k < end {
+                out.push((m.time + k, i, x + u * k, y + v * k, u, v, travel - k));
+                k += 1.0;
+            }
+            if m.time + travel < end {
+                out.push((m.time + travel, i, m.x, m.y, 0.0, 0.0, 0.0));
+            }
+            let dt = travel.min(end - m.time);
+            x += u * dt;
+            y += v * dt;
+        }
+    }
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+    out
+}
+
 fn wireless(scene: &Scene) -> String {
     let s = &scene.settings;
     let (nodes, idx) = sorted_nodes(scene);
@@ -782,6 +817,17 @@ fn wireless(scene: &Scene) -> String {
         l.push(format!("$ns at {} \"{} setdest {} {} {}\"", g(m.time), r(m.node), g(m.x), g(m.y), g(m.speed)));
     }
     if !moves.is_empty() {
+        l.push(String::new());
+    }
+    let anchors = nam_positions(scene, &nodes, s.stop_time);
+    if !anchors.is_empty() {
+        l.push("# nam does not replay earlier movements after a jump in time: give it positions".into());
+        for (t, i, x, y, u, v, rest) in anchors {
+            l.push(format!(
+                "$ns at {} \"puts $namtrace {{n -t {} -s {i} -x {} -y {} -U {} -V {} -T {}}}\"",
+                g(t), g(t), g(x), g(y), g(u), g(v), g(rest)
+            ));
+        }
         l.push(String::new());
     }
 

@@ -72,6 +72,14 @@ $ns initial_node_pos $node_(2) 30
 
 $ns at 3 "$node_(1) setdest 400 400 8"
 
+# nam does not replay earlier movements after a jump in time: give it positions
+$ns at 4 "puts $namtrace {n -t 4 -s 1 -x 255.657 -y 255.657 -U 5.65685 -V 5.65685 -T 25.5165}"
+$ns at 5 "puts $namtrace {n -t 5 -s 1 -x 261.314 -y 261.314 -U 5.65685 -V 5.65685 -T 24.5165}"
+$ns at 6 "puts $namtrace {n -t 6 -s 1 -x 266.971 -y 266.971 -U 5.65685 -V 5.65685 -T 23.5165}"
+$ns at 7 "puts $namtrace {n -t 7 -s 1 -x 272.627 -y 272.627 -U 5.65685 -V 5.65685 -T 22.5165}"
+$ns at 8 "puts $namtrace {n -t 8 -s 1 -x 278.284 -y 278.284 -U 5.65685 -V 5.65685 -T 21.5165}"
+$ns at 9 "puts $namtrace {n -t 9 -s 1 -x 283.941 -y 283.941 -U 5.65685 -V 5.65685 -T 20.5165}"
+
 # Flow 1: UDP/CBR  node 0 -> node 2
 set udp0 [new Agent/UDP]
 set null0 [new Agent/Null]
