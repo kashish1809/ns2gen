@@ -1,6 +1,6 @@
 [package]
 name = "ns2gen-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "ns2 scenario generator core (Rust port of ns2gen): model, validation, TCL generation, CLI"
 license = "MIT"

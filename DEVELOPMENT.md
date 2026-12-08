@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-02. Version 0.1.0 (pre-release).
+Last updated: 2026-12-08. Version 0.1.1 (pre-release).
 
 ## Components
 
