@@ -99,6 +99,13 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
 - 2026-12-08, `ns2gen-setup-ns2` with real podman (temporary HOME) built the image and installed
   `ns` and `nam`; a wireless scene ran through them.
 
+- 2026-12-08, release 0.1.1 files downloaded from GitHub: the `.deb` installs, opens, exports
+  and removes on Ubuntu 20.04, Debian 11 and Debian stable (Debian 11 only with its `main`
+  archive: its security mirror lists files it no longer serves). The release code ran on the
+  author's CachyOS laptop: Run with ns2, trace analysis, nam on the real screen.
+- That run found `examples/wireless-adhoc.json` broken since the first commit: node 0 was
+  282.8 m from node 1 (range 250 m), so every packet was lost. Moved; now 449 of 500 arrive.
+
 ## What has NOT been verified
 
 - The GUI has only been driven from code and seen in screenshots, not used by hand.
