@@ -31,7 +31,7 @@ from .radio import ranges
 from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
 from .tclimport import import_tcl
 from .trace import analyze_file, read_xy
-from . import theme
+from . import icons, theme
 from .helpwin import AboutWindow, HelpWindow, draw_logo
 from .helptext import ISSUES_URL, PROJECT_URL
 
@@ -288,8 +288,20 @@ class App(tk.Tk):
         ttk.Label(brand, text="ns2gen", style="Brand.TLabel").pack(side="left")
         labels = dict(TOOLS)
         self.tool_buttons = {}
+        self.make_tool_icons()
         for group, keys in TOOL_GROUPS:
             ttk.Label(tb, text=group.upper(), style="Section.TLabel").pack(anchor="w", padx=4, pady=(8, 2))
+            if group == "Select":  # icons, like the arrow and hand of other drawing programs
+                row = ttk.Frame(tb, style="Side.TFrame")
+                row.pack(fill="x")
+                for key in keys:
+                    rb = ttk.Radiobutton(row, value=key, variable=self.tool, command=self.on_tool_change,
+                                         style="Icon.Toolbutton", cursor="hand2",
+                                         image=self.tool_icon_spec(key))
+                    rb.pack(side="left", padx=(0, 4))
+                    theme.Tooltip(rb, f"{labels[key]}\n{TOOL_HINTS[key]}")
+                    self.tool_buttons[key] = rb
+                continue
             for key in keys:
                 rb = ttk.Radiobutton(tb, text=labels[key], value=key, variable=self.tool,
                                      command=self.on_tool_change, style="Toolbutton", cursor="hand2")
@@ -2085,10 +2097,26 @@ class App(tk.Tk):
             win.destroy()  # reopen on the asked page
         self.help_win = HelpWindow(self, topic, TOOLS, TOOL_HINTS)
 
+    TOOL_ICONS = {"select": "pointer", "pan": "hand"}
+
+    def make_tool_icons(self):
+        """Icons in the theme's text colour, and in the accent colour for the picked tool."""
+        self.icon_images = {}
+        for key, shape in self.TOOL_ICONS.items():
+            self.icon_images[key] = tuple(
+                tk.PhotoImage(master=self, data=icons.png_base64(shape, 20, self.th[c])) for c in ("text", "accent"))
+
+    def tool_icon_spec(self, key):
+        plain, picked = self.icon_images[key]
+        return (plain, "selected", picked)
+
     def toggle_dark(self):
         self.prefs["dark"] = self.dark.get()
         theme.save_prefs(self.prefs)
         self.th = theme.apply(self, self.dark.get())
+        self.make_tool_icons()
+        for key in self.TOOL_ICONS:
+            self.tool_buttons[key].configure(image=self.tool_icon_spec(key))
         theme.restyle_tree(self, self.th)
         self.canvas.configure(background=self.th["canvas"])
         self.logo.configure(background=self.th["surface"])

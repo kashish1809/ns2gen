@@ -108,6 +108,7 @@ ns2gen/gui.py       Tkinter app
 ns2gen/graphwin.py  cwnd plot window (an xgraph stand-in)
 ns2gen/theme.py     light and dark theme for the windows
 ns2gen/helpwin.py   Help and About windows (pages in helptext.py)
+ns2gen/icons.py     tool icons drawn in code, in the theme's colours
 ns2gen/cli.py       entry point
 tests/              pytest
 ```

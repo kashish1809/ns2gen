@@ -43,7 +43,7 @@ ns2gen draws a network and writes the ns2 TCL script for it. Draw on the canvas,
 - Press **Run with ns2** (Ctrl+R) to simulate, or **Export TCL** (Ctrl+E) and run `ns scenario.tcl` yourself.
 
 ## Editing
-- **Select / Move** picks an item; its settings appear under Properties. Drag nodes to move them.
+- **Select / Move** (the arrow icon) picks an item; its settings appear under Properties. Drag nodes to move them.
 - Double-click or right-click a link for **Setup**, where you can also change the nodes it joins.
 - Every change can be undone with Ctrl+Z.
 - Scenes are saved as `.json` files (Ctrl+S) and open again with Ctrl+O.
@@ -149,7 +149,8 @@ def shortcuts_page() -> str:
 
 
 def tools_page(tools: Iterable[Tuple[str, str]], hints: dict) -> str:
-    lines = ["# Tools", "The tools on the left. The bar above the canvas shows the options for the current tool.", ""]
+    lines = ["# Tools", "The tools on the left. The arrow and hand icons at the top are Select / Move and Hand / Pan; "
+             "rest the pointer on them for a hint. The bar above the canvas shows the options for the current tool.", ""]
     lines += [f"- **{label}**: {hints.get(key, '')}" for key, label in tools]
     return "\n".join(lines) + "\n"
 

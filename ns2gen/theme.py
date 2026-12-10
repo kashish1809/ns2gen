@@ -183,6 +183,7 @@ def apply(root: tk.Tk, dark: bool) -> Theme:
     s.configure("Toolbutton", background=c["surface"], foreground=c["text"], anchor="w", padding=(10, 4),
                 relief="flat", borderwidth=0, focusthickness=0, lightcolor=c["surface"], darkcolor=c["surface"],
                 bordercolor=c["surface"])
+    s.configure("Icon.Toolbutton", padding=(12, 5), anchor="center")
     s.map("Toolbutton",
           background=[("selected", c["accent_soft"]), ("active", c["sunken"])],
           foreground=[("selected", c["accent"])],
@@ -240,6 +241,41 @@ def apply(root: tk.Tk, dark: bool) -> Theme:
     s.configure("Horizontal.TProgressbar", background=c["accent"], troughcolor=c["sunken"],
                 bordercolor=c["bg"], lightcolor=c["accent"], darkcolor=c["accent"])
     return th
+
+
+class Tooltip:
+    """A small label under a widget while the pointer rests on it."""
+
+    def __init__(self, widget: tk.Misc, text: str, delay: int = 450):
+        self.widget, self.text, self.delay = widget, text, delay
+        self.win = None
+        self.job = None
+        widget.bind("<Enter>", self.schedule, add="+")
+        widget.bind("<Leave>", self.hide, add="+")
+        widget.bind("<ButtonPress>", self.hide, add="+")
+
+    def schedule(self, _event=None):
+        self.hide()
+        self.job = self.widget.after(self.delay, self.show)
+
+    def show(self):
+        self.job = None
+        th = getattr(self.widget.winfo_toplevel(), "th", None) or Theme(False)
+        self.win = tk.Toplevel(self.widget)
+        self.win.wm_overrideredirect(True)
+        tk.Label(self.win, text=self.text, background=th["text"], foreground=th["surface"], padx=8, pady=3,
+                 font="TkTooltipFont", justify="left").pack()
+        x = self.widget.winfo_rootx() + self.widget.winfo_width() // 2
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+        self.win.wm_geometry(f"+{x}+{y}")
+
+    def hide(self, _event=None):
+        if self.job:
+            self.widget.after_cancel(self.job)
+            self.job = None
+        if self.win is not None:
+            self.win.destroy()
+            self.win = None
 
 
 def restyle_tree(widget: tk.Misc, th: Theme) -> None:

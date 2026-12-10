@@ -207,3 +207,17 @@ def test_help_pages():
     blocks = parse("# T\n- **Run** with `ns x.tcl` now\n\nplain")
     assert blocks[1] == ("bullet", [("bold", "Run"), ("", " with "), ("code", "ns x.tcl"), ("", " now")])
     assert blocks[2] == ("gap", []) and blocks[3] == ("para", [("", "plain")])
+
+
+def test_icons_are_png_with_soft_edges():
+    import struct, zlib
+    from ns2gen.icons import SHAPES, coverage, png
+    for shape in SHAPES:
+        data = png(shape, 20, "#1d4ed8")
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        w, h = struct.unpack(">II", data[16:24])
+        assert (w, h) == (20, 20)
+        cov = [v for row in coverage(shape, 20) for v in row]
+        assert any(v == 1 for v in cov) and any(0 < v < 1 for v in cov) and any(v == 0 for v in cov)
+        raw = zlib.decompress(data[data.index(b"IDAT") + 4:data.index(b"IEND") - 8])
+        assert len(raw) == 20 * (1 + 20 * 4) and raw[1:4] == bytes([0x1d, 0x4e, 0xd8])
