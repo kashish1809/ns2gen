@@ -12,11 +12,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import webbrowser
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__
 from .geometry import (PATTERNS, Viewport, dist_point_segment, lan_bus, nice_step, offset_segment, place_nodes,
                        position_at, trim_segment, zoom_offset)
 from .history import History
@@ -31,6 +31,8 @@ from .radio import ranges
 from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
 from .tclimport import import_tcl
 from .trace import analyze_file, read_xy
+from .helpwin import AboutWindow, HelpWindow
+from .helptext import ISSUES_URL, PROJECT_URL
 
 NODE_R = 15
 FLOW_OFFSET = 14
@@ -247,7 +249,15 @@ class App(tk.Tk):
         s.add_command(label="Plot cwnd or xgraph files...", command=self.plot_files)
         m.add_cascade(label="Simulation", menu=s)
         h = tk.Menu(m, tearoff=0)
-        h.add_command(label="About", command=self.about)
+        h.add_command(label="ns2gen Help", accelerator="F1", command=self.show_help)
+        h.add_command(label="Getting started", command=lambda: self.show_help("Getting started"))
+        h.add_command(label="Keyboard and mouse", command=lambda: self.show_help("Keyboard and mouse"))
+        h.add_command(label="Troubleshooting", command=lambda: self.show_help("Troubleshooting"))
+        h.add_separator()
+        h.add_command(label="Project page", command=lambda: webbrowser.open(PROJECT_URL))
+        h.add_command(label="Report a problem", command=lambda: webbrowser.open(ISSUES_URL))
+        h.add_separator()
+        h.add_command(label="About ns2gen", command=self.about)
         m.add_cascade(label="Help", menu=h)
         self.config(menu=m)
 
@@ -351,7 +361,7 @@ class App(tk.Tk):
             ("<Control-r>", self.run_ns), ("<Control-V>", self.paste_tcl), ("<Control-comma>", self.edit_settings),
             ("<Control-equal>", lambda: self.zoom_by(1.25)), ("<Control-plus>", lambda: self.zoom_by(1.25)),
             ("<Control-minus>", lambda: self.zoom_by(0.8)), ("<Control-0>", self.fit_view),
-            ("<F11>", self.toggle_fullscreen), ("<Control-b>", self.toggle_panel),
+            ("<F11>", self.toggle_fullscreen), ("<Control-b>", self.toggle_panel), ("<F1>", self.show_help),
         ):
             self.bind(seq, lambda e, fn=fn: fn())
 
@@ -2005,8 +2015,13 @@ class App(tk.Tk):
         win.after(100, poll)
 
     def about(self):
-        messagebox.showinfo("About ns2gen", f"ns2gen {__version__}\nScenario generator for the ns2 simulator.\n"
-                            "Draw a topology, get a TCL script.", parent=self)
+        AboutWindow(self)
+
+    def show_help(self, topic: str = ""):
+        win = getattr(self, "help_win", None)
+        if win is not None and win.winfo_exists():
+            win.destroy()  # reopen on the asked page
+        self.help_win = HelpWindow(self, topic, TOOLS, TOOL_HINTS)
 
 
 def run(path=None):

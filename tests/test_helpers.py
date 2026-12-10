@@ -194,3 +194,16 @@ def test_lan_carries_traffic_between_members():
     assert validate(sc) == ["Agent 0: no link path to agent 1."]
     sc.lans = [Lan([1, 2])]
     assert validate(sc) == []
+
+
+def test_help_pages():
+    from ns2gen.helptext import pages, parse
+    ps = pages([("node", "Add Node")], {"node": "Click on the canvas to add a node."})
+    titles = [t for t, _ in ps]
+    assert len(titles) == len(set(titles))
+    assert "Tools" in titles and "Keyboard and mouse" in titles and "Troubleshooting" in titles
+    for title, body in ps:
+        assert parse(body)[0][0] == "h1"
+    blocks = parse("# T\n- **Run** with `ns x.tcl` now\n\nplain")
+    assert blocks[1] == ("bullet", [("bold", "Run"), ("", " with "), ("code", "ns x.tcl"), ("", " now")])
+    assert blocks[2] == ("gap", []) and blocks[3] == ("para", [("", "plain")])
