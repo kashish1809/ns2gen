@@ -253,6 +253,34 @@ def test_agents_and_apps():
     assert [a.id for a in sc.agents] == [pong.id] and sc.apps == []
 
 
+def test_ping_both_ends_and_size():
+    sc = wired_scene()
+    sc.flows = []
+    p0, p5 = sc.add_agent(0, "Ping"), sc.add_agent(2, "Ping")
+    p0.peer, p0.packet_size, p5.packet_size = p5.id, 50000, 30000
+    sc.apps = [App(p0.id, "Ping", 0.1, 1), App(p5.id, "Ping", 0.1, 1)]
+    assert validate(sc) == []                       # p5 answers p0, so it may send too
+    t = generate(sc)
+    assert "$agent0 set packetSize_ 50000" in t and "$agent1 set packetSize_ 30000" in t
+    assert t.count("$ns connect") == 1
+    p0.peer = None
+    assert any("connect agent 1" in e for e in validate(sc))
+
+
+def test_ping_send_times():
+    sc = wired_scene()
+    sc.flows = []
+    a, b = sc.add_agent(0, "Ping"), sc.add_agent(2, "Ping")
+    a.peer = b.id
+    sc.apps = [App(a.id, "Ping", times=[0.3, 0.1, 1.0])]
+    pings = [l for l in generate(sc).splitlines() if l.endswith('"$agent0 send"')]
+    assert pings == ['$ns at 0.3 "$agent0 send"', '$ns at 0.1 "$agent0 send"', '$ns at 1 "$agent0 send"']
+    sc.apps[0].times = [9]
+    assert any("send time 9s is outside" in e for e in validate(sc))
+    with pytest.raises(ValueError):
+        Scene.from_dict({"apps": [{"agent": 0, "times": ["x"]}]})
+
+
 def test_cbq_link_gets_classes():
     sc = wired_scene()
     sc.links[0].queue = "CBQ"

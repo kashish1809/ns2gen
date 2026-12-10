@@ -1058,7 +1058,7 @@ class App(tk.Tk):
 
             self.add_combo(row, "Type", AGENT_TYPES, self.getter(obj, "type"), change_type); row += 1
             self.add_static(row, "Connected to", "none" if obj.peer is None else f"agent {obj.peer}"); row += 1
-            names = [("packet_size", "Packet size", int)] if obj.type == "UDP" else []
+            names = [("packet_size", "Packet size", int)] if obj.type in ("UDP", "Ping") else []
             if obj.type in TCP_VARIANTS:
                 names = [("packet_size", "Packet size", int), ("window", "Window", int), ("max_cwnd", "Max cwnd", int),
                          ("window_init", "Initial window", int), ("tcp_tick", "TCP tick (s)", float),
@@ -1080,6 +1080,10 @@ class App(tk.Tk):
             if obj.type in UDP_APPS:
                 row = self.traffic_fields(row, obj, obj.type)
             elif obj.type == "Ping":
+                # a list like "0.1 0.2 0.5" replaces start, stop and interval
+                self.add_entry(row, "Send times (s)", lambda: " ".join(fmt(float(t)) for t in obj.times),
+                               self.setter(obj, "times", lambda v: [float(t) for t in v.replace(",", " ").split()]))
+                row += 1
                 self.add_entry(row, "Interval (s)", self.getter(obj, "interval"),
                                self.setter(obj, "interval", float, allow_empty=True)); row += 1
             self.add_entry(row, "Start (s)", self.getter(obj, "start"), self.setter(obj, "start", float)); row += 1

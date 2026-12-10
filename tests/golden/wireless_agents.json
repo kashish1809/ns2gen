@@ -60,7 +60,7 @@
       "node": 0,
       "type": "Ping",
       "peer": 1,
-      "packet_size": null,
+      "packet_size": 500,
       "window": null,
       "max_cwnd": null,
       "window_init": null,
@@ -72,7 +72,7 @@
       "node": 2,
       "type": "Ping",
       "peer": null,
-      "packet_size": null,
+      "packet_size": 300,
       "window": null,
       "max_cwnd": null,
       "window_init": null,
@@ -116,7 +116,8 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0.5,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
     },
     {
       "agent": 2,
@@ -129,7 +130,22 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0.5,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
+    },
+    {
+      "agent": 1,
+      "type": "Ping",
+      "start": 1.5,
+      "stop": 2,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5,
+      "times": []
     }
   ]
 }

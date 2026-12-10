@@ -122,6 +122,7 @@ class App:
     burst_time: float = 0.5
     idle_time: float = 0.5
     shape: float = 1.5
+    times: List[float] = field(default_factory=list)  # Ping: send at these times, in this order
 
 
 def agent_apps(agent_type: str) -> List[str]:
@@ -182,6 +183,14 @@ class Settings:
                 if not isinstance(d[k], type(getattr(self, k))):
                     raise ValueError(f"Preset value for '{k}' has the wrong type.")
                 setattr(self, k, _radio(d[k]) if k == "radio" else d[k])
+
+
+def _with_times(apps: List["App"]) -> List["App"]:
+    for p in apps:
+        if not isinstance(p.times, list) or any(isinstance(t, bool) or not isinstance(t, (int, float))
+                                                 for t in p.times):
+            raise ValueError("'times' must be a list of numbers")
+    return apps
 
 
 def _radio(d: Dict) -> Dict[str, str]:
@@ -273,7 +282,7 @@ class Scene:
             flows=build(Flow, d.get("flows", [])),
             movements=build(Movement, d.get("movements", [])),
             agents=build(Agent, d.get("agents", [])),
-            apps=build(App, d.get("apps", [])),
+            apps=_with_times(build(App, d.get("apps", []))),
         )
 
     def save(self, path: str) -> None:

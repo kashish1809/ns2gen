@@ -232,13 +232,20 @@ def _validate_agents(scene: Scene, idset, errs: List[str]) -> None:
             continue
         if p.type not in agent_apps(a.type):
             errs.append(f"{tag}: cannot run on a {a.type} agent.")
-        if a.peer is None:
+        # $ns connect links both ends, so a Ping agent that is connected to can send too
+        answering = a.type == "Ping" and any(b.peer == a.id for b in scene.agents)
+        if a.peer is None and not answering:
             errs.append(f"{tag}: connect agent {a.id} to another agent first.")
         if p.type in UDP_APPS:
             if not _RATE_RE.match(p.rate):
                 errs.append(f"{tag}: rate '{p.rate}' invalid (e.g. 500k, 1m).")
             if not (1 <= p.packet_size <= 65535):
                 errs.append(f"{tag}: packet size must be 1..65535.")
+        if p.times and p.type != "Ping":
+            errs.append(f"{tag}: send times only work for Ping.")
+        for t in p.times:
+            if not (0 <= t <= stop_time):
+                errs.append(f"{tag}: send time {g(t)}s is outside the simulation.")
         if p.type in ("CBR", "Ping") and p.interval is not None and p.interval <= 0:
             errs.append(f"{tag}: interval must be > 0.")
         if p.type in ("Exponential", "Pareto") and (p.burst_time <= 0 or p.idle_time <= 0):
@@ -356,6 +363,10 @@ def _flow_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> N
 
 
 def _ping_lines(ag: str, p, lines: List[str]) -> None:
+    for t in getattr(p, "times", []):  # only applications have send times
+        lines.append(f'$ns at {g(t)} "${ag} send"')
+    if getattr(p, "times", []):
+        return
     if p.interval is None:
         lines.append(f'$ns at {g(p.start)} "${ag} send"')
     else:
@@ -391,7 +402,7 @@ def _agent_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> 
             opts = (("packetSize_", a.packet_size), ("window_", a.window), ("maxcwnd_", a.max_cwnd),
                     ("windowInit_", a.window_init), ("maxburst_", a.max_burst))
         else:
-            opts = (("packetSize_", a.packet_size),) if a.type == "UDP" else ()
+            opts = (("packetSize_", a.packet_size),) if a.type in ("UDP", "Ping") else ()
         for attr, val in opts:
             if val is not None:
                 lines.append(f"${ag} set {attr} {val}")

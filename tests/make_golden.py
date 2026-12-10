@@ -165,7 +165,8 @@ def wired_agents():
     ]
     sc.apps = [App(0, "FTP", 1, 9), App(2, "CBR", 1, 8, packet_size=500, interval=0.01, random=True),
                App(2, "Pareto", 2, 8, rate="64k", shape=1.4), App(4, "Ping", 1, 9, interval=1.5),
-               App(4, "Ping", 2.25, 3), App(6, "Exponential", 1, 9, packet_size=210, rate="100k")]
+               App(4, "Ping", 2.25, 3), App(6, "Exponential", 1, 9, packet_size=210, rate="100k"),
+               App(5, "Ping", times=[2.5, 1.25, 3, 0.1])]
     return sc
 
 
@@ -173,7 +174,8 @@ def wireless_agents():
     sc = wireless_apps()
     sc.flows = []
     sc.agents = [Agent(0, 0, "Ping", peer=1), Agent(1, 2, "Ping"), Agent(2, 1, "TCP", peer=3), Agent(3, 2, "TCPSink")]
-    sc.apps = [App(0, "Ping", 1, 9, interval=2), App(2, "FTP", 2, 8)]
+    sc.agents[0].packet_size, sc.agents[1].packet_size = 500, 300
+    sc.apps = [App(0, "Ping", 1, 9, interval=2), App(2, "FTP", 2, 8), App(1, "Ping", 1.5, 2)]
     return sc
 
 
@@ -186,7 +188,8 @@ def err_agents():
                  Agent(4, 0, "Ping", peer=5), Agent(5, 0, "Ping"), Agent(6, 1, "Ping", peer=5), Agent(6, 0, "UDP"),
                  Agent(-1, 0, "Null")]
     sc.apps = [App(50), App(1, "FTP"), App(3, "FTP", start=-1, stop=-2), App(6, "CBR", 1, 99, rate="x", packet_size=0, interval=0),
-               App(3, "Pareto", burst_time=0, shape=1), App(4, "Ping", interval=-1), App(3, "Exponential", idle_time=0)]
+               App(3, "Pareto", burst_time=0, shape=1), App(4, "Ping", interval=-1), App(3, "Exponential", idle_time=0),
+               App(3, "CBR", times=[1]), App(4, "Ping", times=[0.5, 6, -1])]
     return sc
 
 

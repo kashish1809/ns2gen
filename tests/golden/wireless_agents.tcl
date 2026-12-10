@@ -84,10 +84,12 @@ Agent/Ping instproc recv {from rtt} {
 
 # Agent 0: Ping on node 0
 set agent0 [new Agent/Ping]
+$agent0 set packetSize_ 500
 $ns attach-agent $node_(0) $agent0
 
 # Agent 1: Ping on node 2
 set agent1 [new Agent/Ping]
+$agent1 set packetSize_ 300
 $ns attach-agent $node_(2) $agent1
 
 # Agent 2: TCP on node 1
@@ -111,6 +113,9 @@ set app1 [new Application/FTP]
 $app1 attach-agent $agent2
 $ns at 2 "$app1 start"
 $ns at 8 "$app1 stop"
+
+# Application 3: Ping on agent 1
+$ns at 1.5 "$agent1 send"
 
 for {set i 0} {$i < $val(nn)} {incr i} {
     $ns at $val(stop) "$node_($i) reset"

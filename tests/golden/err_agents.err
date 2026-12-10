@@ -29,3 +29,6 @@ Application 5 (Pareto): burst and idle times must be > 0.
 Application 5 (Pareto): Pareto shape must be > 1.
 Application 6 (Ping): interval must be > 0.
 Application 7 (Exponential): burst and idle times must be > 0.
+Application 8 (CBR): send times only work for Ping.
+Application 9 (Ping): send time 6s is outside the simulation.
+Application 9 (Ping): send time -1s is outside the simulation.

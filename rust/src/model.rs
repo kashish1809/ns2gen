@@ -152,6 +152,8 @@ pub struct App {
     pub burst_time: f64,
     pub idle_time: f64,
     pub shape: f64,
+    /// Ping: send at these times, in this order
+    pub times: Vec<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -370,6 +372,13 @@ impl Scene {
                 burst_time: num(p, "burst_time", 0.5)?,
                 idle_time: num(p, "idle_time", 0.5)?,
                 shape: num(p, "shape", 1.5)?,
+                times: arr(p, "times")?
+                    .iter()
+                    .map(|t| match t {
+                        Value::Num(x) => Ok(*x),
+                        _ => Err("'times' must be a list of numbers".to_string()),
+                    })
+                    .collect::<Result<Vec<f64>, String>>()?,
             });
         }
         Ok(sc)
@@ -452,6 +461,7 @@ impl Scene {
                 ("interval".into(), optf(x.interval)), ("random".into(), Value::Bool(x.random)),
                 ("burst_time".into(), n(x.burst_time)), ("idle_time".into(), n(x.idle_time)),
                 ("shape".into(), n(x.shape)),
+                ("times".into(), Value::Arr(x.times.iter().map(|t| n(*t)).collect())),
             ])).collect())),
         ])
     }

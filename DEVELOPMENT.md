@@ -106,6 +106,11 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
 - That run found `examples/wireless-adhoc.json` broken since the first commit: node 0 was
   282.8 m from node 1 (range 250 m), so every packet was lost. Moved; now 449 of 500 arrive.
 
+- 2026-12-10, a coursework program (wired, two Ping agents sending at listed times) rebuilt in
+  ns2gen: same ping RTTs, same drop count and a line-for-line identical trace as the original
+  hand-written script. This needed Ping `packetSize_`, pings from the answering agent, and a
+  send-times list on Ping applications.
+
 ## What has NOT been verified
 
 - The GUI has only been driven from code and seen in screenshots, not used by hand.

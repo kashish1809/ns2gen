@@ -173,5 +173,11 @@ $app5 attach-agent $agent6
 $ns at 1 "$app5 start"
 $ns at 9 "$app5 stop"
 
+# Application 7: Ping on agent 5
+$ns at 2.5 "$agent5 send"
+$ns at 1.25 "$agent5 send"
+$ns at 3 "$agent5 send"
+$ns at 0.1 "$agent5 send"
+
 $ns at 10 "finish"
 $ns run

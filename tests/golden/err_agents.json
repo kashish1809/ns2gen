@@ -172,7 +172,8 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0.5,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
     },
     {
       "agent": 1,
@@ -185,7 +186,8 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0.5,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
     },
     {
       "agent": 3,
@@ -198,7 +200,8 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0.5,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
     },
     {
       "agent": 6,
@@ -211,7 +214,8 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0.5,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
     },
     {
       "agent": 3,
@@ -224,7 +228,8 @@
       "random": false,
       "burst_time": 0,
       "idle_time": 0.5,
-      "shape": 1
+      "shape": 1,
+      "times": []
     },
     {
       "agent": 4,
@@ -237,7 +242,8 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0.5,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
     },
     {
       "agent": 3,
@@ -250,7 +256,42 @@
       "random": false,
       "burst_time": 0.5,
       "idle_time": 0,
-      "shape": 1.5
+      "shape": 1.5,
+      "times": []
+    },
+    {
+      "agent": 3,
+      "type": "CBR",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5,
+      "times": [
+        1
+      ]
+    },
+    {
+      "agent": 4,
+      "type": "Ping",
+      "start": 1.0,
+      "stop": 4.0,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5,
+      "times": [
+        0.5,
+        6,
+        -1
+      ]
     }
   ]
 }

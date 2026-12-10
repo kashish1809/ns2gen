@@ -365,7 +365,9 @@ fn validate_agents(scene: &Scene, idset: &HashSet<i64>, errs: &mut Vec<String>) 
         if !one_of(&p.kind, agent_apps(&a.kind)) {
             errs.push(format!("{tag}: cannot run on a {} agent.", a.kind));
         }
-        if a.peer.is_none() {
+        // $ns connect links both ends, so a Ping agent that is connected to can send too
+        let answering = a.kind == "Ping" && scene.agents.iter().any(|b| b.peer == Some(a.id));
+        if a.peer.is_none() && !answering {
             errs.push(format!("{tag}: connect agent {} to another agent first.", a.id));
         }
         if one_of(&p.kind, UDP_APPS) {
@@ -374,6 +376,14 @@ fn validate_agents(scene: &Scene, idset: &HashSet<i64>, errs: &mut Vec<String>) 
             }
             if !(1..=65535).contains(&p.packet_size) {
                 errs.push(format!("{tag}: packet size must be 1..65535."));
+            }
+        }
+        if !p.times.is_empty() && p.kind != "Ping" {
+            errs.push(format!("{tag}: send times only work for Ping."));
+        }
+        for t in &p.times {
+            if !(0.0 <= *t && *t <= stop_time) {
+                errs.push(format!("{tag}: send time {}s is outside the simulation.", g(*t)));
             }
         }
         if (p.kind == "CBR" || p.kind == "Ping") && p.interval.is_some_and(|v| v <= 0.0) {
@@ -512,7 +522,7 @@ fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Strin
         l.push(format!("$ns attach-agent {} ${sk}", node_ref(f.dst)));
         l.push(format!("$ns connect ${ag} ${sk}"));
         if f.proto == "Ping" {
-            ping_lines(&ag, f.start, f.stop, f.interval, l);
+            ping_lines(&ag, f.start, f.stop, f.interval, &[], l);
             l.push(String::new());
             continue;
         }
@@ -522,7 +532,7 @@ fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Strin
             let p = App {
                 agent: 0, kind: f.app.clone(), start: f.start, stop: f.stop, packet_size: f.packet_size,
                 rate: f.rate.clone(), interval: f.interval, random: f.random, burst_time: f.burst_time,
-                idle_time: f.idle_time, shape: f.shape,
+                idle_time: f.idle_time, shape: f.shape, times: Vec::new(),
             };
             traffic_lines(&ap, &p, l);
         }
@@ -534,7 +544,13 @@ fn flow_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Strin
     agent_block(scene, node_ref, l, nam_colors);
 }
 
-fn ping_lines(ag: &str, start: f64, stop: f64, interval: Option<f64>, l: &mut Vec<String>) {
+fn ping_lines(ag: &str, start: f64, stop: f64, interval: Option<f64>, times: &[f64], l: &mut Vec<String>) {
+    for t in times {
+        l.push(format!("$ns at {} \"${ag} send\"", g(*t)));
+    }
+    if !times.is_empty() {
+        return;
+    }
     match interval {
         None => l.push(format!("$ns at {} \"${ag} send\"", g(start))),
         Some(iv) => {
@@ -576,7 +592,7 @@ fn agent_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Stri
         l.push(format!("set {ag} [new Agent/{}]", a.kind));
         let tcp = is_tcp(&a.kind);
         let mut opts = Vec::new();
-        if tcp || a.kind == "UDP" {
+        if tcp || a.kind == "UDP" || a.kind == "Ping" {
             opts.push(("packetSize_", a.packet_size));
         }
         if tcp {
@@ -611,7 +627,7 @@ fn agent_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Stri
         let (ap, ag) = (format!("app{i}"), format!("agent{}", p.agent));
         l.push(format!("# Application {}: {} on agent {}", i + 1, p.kind, p.agent));
         if p.kind == "Ping" {
-            ping_lines(&ag, p.start, p.stop, p.interval, l);
+            ping_lines(&ag, p.start, p.stop, p.interval, &p.times, l);
         } else if p.kind == "FTP" {
             l.push(format!("set {ap} [new Application/FTP]"));
         } else {
