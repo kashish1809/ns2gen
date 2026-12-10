@@ -186,10 +186,12 @@ class App(tk.Tk):
             ("lan_bw", "1Mb"), ("lan_delay", "40ms"), ("lan_mac", "Mac/802_3"))}
         self.playing = False
 
+        self._menu_watch = None
         self._build_menu()
         self._build_ui()
         self._bind_keys()
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
+        self.bind_class("Menu", "<Map>", self.watch_menus, add="+")
         if path:
             self.open_path(path)
         self.refresh_all()
@@ -2037,6 +2039,45 @@ class App(tk.Tk):
 
     def about(self):
         AboutWindow(self)
+
+    # ------------------------------------------------------ open menus
+    # Tk closes a dropdown only on a click or Esc. On Wayland (XWayland) it is not told when
+    # the user switches to another app, so the menu stayed on screen. While one is open,
+    # check that ns2gen still has the focus and close the menu the way Esc does if not.
+    def watch_menus(self, _event=None):
+        if self._menu_watch is None:
+            self._menu_watch = self.after(300, self._check_menus)
+
+    def open_menus(self) -> list:
+        found = []
+
+        def walk(w):
+            for c in self.tk.splitlist(self.tk.call("winfo", "children", w)):
+                c = str(c)
+                if (str(self.tk.call("winfo", "class", c)) == "Menu" and self.tk.call("winfo", "ismapped", c)
+                        and str(self.tk.call(c, "cget", "-type")) != "menubar"):
+                    found.append(c)
+                walk(c)
+        walk(".")
+        return found
+
+    def _check_menus(self):
+        self._menu_watch = None
+        menus = self.open_menus()
+        if not menus:
+            return
+        if str(self.tk.call("focus")) == "":  # another application has the focus
+            try:
+                self.tk.call("tk::MenuUnpost", max(menus, key=len))  # the deepest menu: unposts all
+            except tk.TclError:
+                pass
+            for m in self.open_menus():  # anything left (a popup menu)
+                try:
+                    self.tk.call(m, "unpost")
+                except tk.TclError:
+                    pass
+            return
+        self._menu_watch = self.after(300, self._check_menus)
 
     def show_help(self, topic: str = ""):
         win = getattr(self, "help_win", None)

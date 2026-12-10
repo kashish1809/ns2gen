@@ -146,6 +146,11 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
   with 10 searchable pages and an About window (version, Python, Tk, where `ns` is). Checked
   from code on a real display in both themes, wired and wireless scenes, with no callback
   errors. Layout at other screen sizes and with other system fonts was not checked.
+- Open menus closed only on a click or Esc: on Wayland (XWayland) a dropdown stayed on screen
+  after switching to another app. While a menu is open ns2gen now checks every 0.3 s that it
+  still has the focus and closes the menu if not. Reproduced and checked from code under KDE
+  Wayland (menu open, another window takes the focus, menu gone, grab released, menus still
+  open and close normally afterwards). Not checked on X11 or GNOME.
 - GUI checked from code on a real display: Add LAN tool, LAN properties, bus drag, undo, Run
   with ns2 and the cwnd graph window (same curves as the PDF's xgraph output).
 
