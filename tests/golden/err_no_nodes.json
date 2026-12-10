@@ -22,12 +22,14 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [],
   "links": [],
   "flows": [],
   "movements": [],
   "agents": [],
-  "apps": []
+  "apps": [],
+  "lans": []
 }

@@ -19,6 +19,7 @@ set tracefd [open out.tr w]
 $ns trace-all $tracefd
 set namtrace [open out.nam w]
 $ns namtrace-all-wireless $namtrace $val(x) $val(y)
+set cw2 [open cwnd.txt w]
 
 set topo [new Topography]
 $topo load_flatgrid $val(x) $val(y)
@@ -41,10 +42,11 @@ $ns node-config -adhocRouting $val(rp) \
     -movementTrace ON
 
 proc finish {} {
-    global ns tracefd namtrace
+    global ns tracefd namtrace cw2
     $ns flush-trace
     close $tracefd
     close $namtrace
+    close $cw2
     exit 0
 }
 
@@ -116,6 +118,15 @@ $ns at 8 "$app1 stop"
 
 # Application 3: Ping on agent 1
 $ns at 1.5 "$agent1 send"
+
+# cwnd every 0.1 s as "time cwnd" lines (xgraph reads them)
+proc plotCwnd {agent file} {
+    global ns
+    set now [$ns now]
+    puts $file "$now [$agent set cwnd_]"
+    $ns at [expr $now + 0.1] "plotCwnd $agent $file"
+}
+$ns at 2 "plotCwnd $agent2 $cw2"
 
 for {set i 0} {$i < $val(nn)} {incr i} {
     $ns at $val(stop) "$node_($i) reset"

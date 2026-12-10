@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -42,5 +43,6 @@
   "flows": [],
   "movements": [],
   "agents": [],
-  "apps": []
+  "apps": [],
+  "lans": []
 }

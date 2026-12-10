@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -52,7 +53,8 @@
       "delay": "10ms\n",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     }
   ],
   "flows": [
@@ -81,5 +83,6 @@
   ],
   "movements": [],
   "agents": [],
-  "apps": []
+  "apps": [],
+  "lans": []
 }

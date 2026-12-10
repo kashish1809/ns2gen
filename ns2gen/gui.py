@@ -16,18 +16,19 @@ import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 from . import __version__
-from .geometry import (PATTERNS, Viewport, dist_point_segment, nice_step, offset_segment, place_nodes,
+from .geometry import (PATTERNS, Viewport, dist_point_segment, lan_bus, nice_step, offset_segment, place_nodes,
                        position_at, trim_segment, zoom_offset)
 from .history import History
 from .model import (
     ANTENNAS, CHANNELS, IFQ_TYPES, LL_TYPES, MAC_TYPES, PHY_TYPES, PROP_MODELS,
     AGENT_TYPES, QUEUE_TYPES, RADIO_80211B, RADIO_PARAMS, ROUTING, TCP_VARIANTS, UDP_APPS, App as Application, Flow, Link, Movement, Scene,
-    agent_apps, agent_peers,
+    LAN_MACS, LAN_QUEUES, Lan, agent_apps, agent_peers,
 )
-from .tclgen import NAM_COLORS, generate, radio_errors, validate
+from .tclgen import NAM_COLORS, agent_colors, generate, radio_errors, validate
+from .graphwin import GraphWindow
 from .radio import ranges
 from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
-from .trace import analyze_file
+from .trace import analyze_file, read_xy
 
 NODE_R = 15
 FLOW_OFFSET = 14
@@ -37,6 +38,7 @@ TOOLS = [
     ("pan", "Hand / Pan"),
     ("node", "Add Node"),
     ("link", "Add Link"),
+    ("lan", "Add LAN"),
     ("tcp", "TCP Flow (FTP)"),
     ("udp", "UDP Flow"),
     ("ping", "Ping"),
@@ -50,6 +52,7 @@ TOOL_HINTS = {
     "pan": "Drag to move the view. Mouse wheel zooms; Ctrl+0 fits the topology.",
     "node": "Click on the canvas to add a node.",
     "link": "Click two nodes to connect them.",
+    "lan": "Click the nodes of the LAN, then click empty space to make it. Esc cancels.",
     "tcp": "Click source node, then destination node.",
     "udp": "Click source node, then destination node.",
     "ping": "Click source node, then destination node.",
@@ -58,7 +61,7 @@ TOOL_HINTS = {
     "app": "Click an agent to put an application on it.",
     "delete": "Click a node, link, flow, agent or application to delete it.",
 }
-TOOL_CURSORS = {"select": "arrow", "pan": "fleur", "node": "crosshair", "link": "crosshair",
+TOOL_CURSORS = {"select": "arrow", "pan": "fleur", "node": "crosshair", "link": "crosshair", "lan": "crosshair",
                 "tcp": "crosshair", "udp": "crosshair", "ping": "crosshair", "agent": "crosshair",
                 "connect": "crosshair", "app": "crosshair", "delete": "X_cursor"}
 AGENT_SHORT = {"TCP": "TCP", "TCPSink": "Sink", "TCPSink/Sack1": "Sink/S1"}
@@ -167,10 +170,13 @@ class App(tk.Tk):
         self.hit_agents = []
         self.hit_apps = []
         self.pending_agent = None  # first agent id of the Connect tool
+        self.pending_lan = []      # nodes picked so far with the LAN tool
+        self.hit_lans = []
         # settings for the next new link, agent and application (option bar)
         self.opt = {k: tk.StringVar(value=v) for k, v in (
             ("type", "duplex-link"), ("queue", "DropTail"), ("bandwidth", "1Mb"), ("delay", "10ms"),
-            ("queue_limit", ""), ("agent", "TCP"), ("app", "automatic"))}
+            ("queue_limit", ""), ("agent", "TCP"), ("app", "automatic"),
+            ("lan_bw", "1Mb"), ("lan_delay", "40ms"), ("lan_mac", "Mac/802_3"))}
         self.playing = False
 
         self._build_menu()
@@ -232,6 +238,7 @@ class App(tk.Tk):
         s.add_separator()
         s.add_command(label="Run with ns2", accelerator="Ctrl+R", command=self.run_ns)
         s.add_command(label="Analyze trace file...", command=self.analyze_trace)
+        s.add_command(label="Plot cwnd or xgraph files...", command=self.plot_files)
         m.add_cascade(label="Simulation", menu=s)
         h = tk.Menu(m, tearoff=0)
         h.add_command(label="About", command=self.about)
@@ -252,7 +259,7 @@ class App(tk.Tk):
         for key, text in TOOLS:
             rb = ttk.Radiobutton(tb, text=text, value=key, variable=self.tool,
                                  command=self.on_tool_change, style="Toolbutton")
-            rb.pack(fill="x", pady=2, ipadx=4, ipady=3)
+            rb.pack(fill="x", pady=1, ipadx=4, ipady=1)
             self.tool_buttons[key] = rb
         ttk.Button(tb, text="Add Nodes...", command=self.add_nodes).pack(fill="x", pady=2)
         ttk.Separator(tb).pack(fill="x", pady=8)
@@ -390,9 +397,9 @@ class App(tk.Tk):
 
     def update_tools(self):
         wireless = self.scene.settings.mode == "wireless"
-        btn = self.tool_buttons["link"]
-        btn.state(["disabled"] if wireless else ["!disabled"])
-        if wireless and self.tool.get() == "link":
+        for key in ("link", "lan"):
+            self.tool_buttons[key].state(["disabled"] if wireless else ["!disabled"])
+        if wireless and self.tool.get() in ("link", "lan"):
             self.tool.set("select")
         self.on_tool_change()
 
@@ -407,6 +414,7 @@ class App(tk.Tk):
         rows = {"link": [("Link type", "type", ["duplex-link", "simplex-link"]), ("Queue", "queue", QUEUE_TYPES),
                          ("Capacity", "bandwidth", None), ("Delay", "delay", None),
                          ("Queue size", "queue_limit", None)],
+                "lan": [("Capacity", "lan_bw", None), ("Delay", "lan_delay", None), ("MAC", "lan_mac", LAN_MACS)],
                 "agent": [("Agent type", "agent", AGENT_TYPES)],
                 "app": [("Application", "app", ["automatic", "FTP", "CBR", "Exponential", "Pareto", "Ping"])]}
         fields = rows.get(t)
@@ -424,6 +432,7 @@ class App(tk.Tk):
     def on_tool_change(self):
         self.pending = None
         self.pending_agent = None
+        self.pending_lan = []
         self.build_optbar()
         t = self.tool.get()
         self.canvas.configure(cursor=TOOL_CURSORS.get(t, "arrow"))
@@ -433,6 +442,7 @@ class App(tk.Tk):
     def cancel_pending(self):
         self.pending = None
         self.pending_agent = None
+        self.pending_lan = []
         self.canvas.delete("rubber")
         self.redraw()
 
@@ -489,7 +499,9 @@ class App(tk.Tk):
         self.update_timebar()
         pos = {n.id: vp.to_canvas(*self.world_pos(n)) for n in sc.nodes}
 
+        self.hit_lans = []
         if wired:
+            self.draw_lans(pos)
             for l in (sc.links if self.show["links"].get() else []):
                 if l.a not in pos or l.b not in pos:
                     continue
@@ -497,7 +509,7 @@ class App(tk.Tk):
                 bx, by = pos[l.b]
                 selected = self.sel is not None and self.sel[1] is l
                 c.create_line(ax, ay, bx, by, width=4 if selected else 2,
-                              fill="#1565c0" if selected else "#555555",
+                              fill="#1565c0" if selected else self.tk_color(l.color, "#555555"),
                               arrow=None if l.duplex else "last")
                 if self.show["link_labels"].get():
                     self.draw_link_label(ax, ay, bx, by, f"{l.bandwidth}, {l.delay}")
@@ -544,7 +556,7 @@ class App(tk.Tk):
         for n in (sc.nodes if self.show["nodes"].get() else []):
             cx, cy = pos[n.id]
             selected = self.sel is not None and self.sel[1] is n
-            fill = "#ffe082" if self.pending == n.id else "#e3f2fd"
+            fill = "#ffe082" if self.pending == n.id or n.id in self.pending_lan else "#e3f2fd"
             c.create_oval(cx - NODE_R, cy - NODE_R, cx + NODE_R, cy + NODE_R, fill=fill,
                           outline="#1565c0" if selected else "#333333", width=3 if selected else 1)
             c.create_text(cx, cy, text=str(n.id), font=self.font_bold)
@@ -554,6 +566,34 @@ class App(tk.Tk):
                 below.append(f"({wx:g}, {wy:g})" if not self.previewing() else f"({wx:.1f}, {wy:.1f})")
             if below:
                 c.create_text(cx, cy + NODE_R + 4, anchor="n", text="\n".join(below))
+
+    def tk_color(self, name: str, default: str) -> str:
+        """name when Tk knows the colour, else default."""
+        if not name:
+            return default
+        try:
+            self.winfo_rgb(name)
+            return name
+        except tk.TclError:
+            return default
+
+    def draw_lans(self, pos):
+        """A LAN as a thick bus with a line down (or up) from each member, like nam draws it."""
+        c, vp = self.canvas, self.vp
+        for lan in (self.scene.lans if self.show["links"].get() else []):
+            members = [pos[n] for n in lan.nodes if n in pos]
+            bx, by = vp.to_canvas(lan.x, lan.y)
+            vertical, seg = lan_bus(members, bx, by)
+            selected = self.sel is not None and self.sel[1] is lan
+            col = "#1565c0" if selected else "#555555"
+            for px, py in members:
+                c.create_line(px, py, *((bx, py) if vertical else (px, by)), fill=col, width=2)
+            c.create_line(*seg, fill=col, width=7 if selected else 5, capstyle="round")
+            if self.show["link_labels"].get():
+                c.create_text(*((bx, seg[3] + 8) if vertical else (seg[2] + 8, by)),
+                              anchor="n" if vertical else "w", fill="#444444", font="TkSmallCaptionFont",
+                              text=f"LAN {lan.bandwidth}, {lan.delay}")
+            self.hit_lans.append((lan, seg))
 
     def draw_agents(self, pos):
         """Agents as boxes around their node, applications as ovals further out."""
@@ -569,9 +609,10 @@ class App(tk.Tk):
             ang = self.free_angle(used.setdefault(a.node, []))
             used[a.node].append(ang)
             at[a.id] = (pos[a.node][0] + 50 * math.cos(ang), pos[a.node][1] + 50 * math.sin(ang), ang)
-        for i, a in enumerate(sc.agents):
+        colors = agent_colors(sc)
+        for a in sc.agents:
             if a.id in at and a.peer in at:
-                color = NAM_COLORS[(len(sc.flows) + i) % len(NAM_COLORS)].lower()
+                color = self.tk_color(colors.get(a.id, "").lower(), "#888888")
                 c.create_line(*trim_segment(*at[a.id][:2], *at[a.peer][:2], 14), fill=color, dash=(4, 2), arrow="last")
         for a in sc.agents:
             if a.id not in at:
@@ -604,6 +645,13 @@ class App(tk.Tk):
                 (ax, ay), (bx, by) = pos[a], pos[b]
                 used.setdefault(a, []).append(math.atan2(by - ay, bx - ax))
                 used.setdefault(b, []).append(math.atan2(ay - by, ax - bx))
+        for lan in self.scene.lans if self.scene.settings.mode == "wired" and self.vp else []:
+            bx, by = self.vp.to_canvas(lan.x, lan.y)
+            vertical, _ = lan_bus([pos[n] for n in lan.nodes if n in pos], bx, by)
+            for n in lan.nodes:
+                if n in pos and (pos[n][0] != bx if vertical else pos[n][1] != by):
+                    d = (bx - pos[n][0], 0) if vertical else (0, by - pos[n][1])
+                    used.setdefault(n, []).append(math.atan2(d[1], d[0]))
         return used
 
     @staticmethod
@@ -671,7 +719,8 @@ class App(tk.Tk):
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
         if self.scene.settings.mode == "wired" and nodes and w > 100 and h > 100:
             base = self.make_viewport(1.0, 0, 0)
-            xs, ys = [n.x for n in nodes], [n.y for n in nodes]
+            xs = [n.x for n in nodes] + [lan.x for lan in self.scene.lans]
+            ys = [n.y for n in nodes] + [lan.y for lan in self.scene.lans]
             room = 140  # pixels around the nodes for labels, agents and applications
             bw, bh = max(max(xs) - min(xs), 1.0), max(max(ys) - min(ys), 1.0)
             self.zoom = max(0.25, min(4.0, (w - 2 * room) / (bw * base.scale), (h - 2 * room) / (bh * base.scale)))
@@ -805,6 +854,9 @@ class App(tk.Tk):
             px, py = self.vp.to_canvas(*self.world_pos(n))
             if (px - cx) ** 2 + (py - cy) ** 2 <= (NODE_R + 2) ** 2:
                 return ("node", n)
+        for lan, seg in self.hit_lans:
+            if dist_point_segment(cx, cy, *seg) <= HIT_PX + 2:
+                return ("lan", lan)
         for f, seg in self.hit_flows:
             if dist_point_segment(cx, cy, *seg) <= HIT_PX:
                 return ("flow", f)
@@ -828,7 +880,7 @@ class App(tk.Tk):
             if hit and hit[0] == "node" and self.previewing():
                 self.status_msg("Showing nodes at t = %g s. Move the time slider to 0 to drag them."
                                 % round(self.preview_t.get(), 2))
-            elif hit and hit[0] == "node":
+            elif hit and hit[0] in ("node", "lan"):  # a LAN's bus moves like a node
                 self.drag_node = hit[1]
                 self._drag_snap = self.snapshot()
         elif t == "node":
@@ -843,6 +895,8 @@ class App(tk.Tk):
             self.after_idle(self.build_props)
         elif t == "link":
             self.two_click(hit, self.make_link)
+        elif t == "lan":
+            self.click_lan(hit)
         elif t in ("tcp", "udp", "ping"):
             self.two_click(hit, lambda a, b: self.make_flow(a, b, t))
         elif t == "agent":
@@ -958,7 +1012,7 @@ class App(tk.Tk):
         def make(v):
             q = v["queue_limit"].strip()
             return Link(int(v["a"]), int(v["b"]), v["bandwidth"].strip(), v["delay"].strip(), v["queue"],
-                        v["type"] == "duplex-link", int(q) if q else None)
+                        v["type"] == "duplex-link", int(q) if q else None, l.color)
 
         def check(v):
             try:
@@ -1036,6 +1090,39 @@ class App(tk.Tk):
         self.changed()
         self.after_idle(self.build_props)
 
+    def click_lan(self, hit):
+        if hit and hit[0] == "node":
+            nid = hit[1].id
+            if nid in self.pending_lan:
+                self.pending_lan.remove(nid)
+            else:
+                self.pending_lan.append(nid)
+            picked = " ".join(str(n) for n in self.pending_lan) or "none"
+            self.status_msg(f"LAN nodes: {picked}. Click empty space to make the LAN, Esc to cancel.")
+            self.redraw()
+        elif hit and hit[0] == "lan":
+            self.set_sel(hit)
+        elif len(self.pending_lan) >= 2:
+            self.make_lan(self.pending_lan)
+        else:
+            self.status_msg("Click at least two nodes first, then empty space.")
+
+    def make_lan(self, members):
+        nodes = [n for n in (self.scene.node_by_id(i) for i in members) if n]
+        cx, cy = sum(n.x for n in nodes) / len(nodes), sum(n.y for n in nodes) / len(nodes)
+        if max(abs(n.y - cy) for n in nodes) < 30:  # nodes in a row: hang the bus below them
+            cy -= 60
+        elif max(abs(n.x - cx) for n in nodes) < 30:  # in a column: put it beside them
+            cx += 60
+        self.push()
+        lan = Lan(list(members), self.opt["lan_bw"].get().strip(), self.opt["lan_delay"].get().strip(),
+                  self.opt["lan_mac"].get(), x=float(round(cx)), y=float(round(cy)))
+        self.scene.lans.append(lan)
+        self.pending_lan = []
+        self.sel = ("lan", lan)
+        self.changed()
+        self.after_idle(self.build_props)
+
     def make_flow(self, a, b, kind):
         st = self.scene.settings.stop_time
         start, stop = round(st * 0.2, 2), round(st * 0.8, 2)
@@ -1060,6 +1147,8 @@ class App(tk.Tk):
             sc.remove_node(obj.id)
         elif kind == "link":
             sc.links = [l for l in sc.links if l is not obj]
+        elif kind == "lan":
+            sc.lans = [x for x in sc.lans if x is not obj]
         elif kind == "flow":
             sc.flows = [f for f in sc.flows if f is not obj]
         elif kind == "agent":
@@ -1109,9 +1198,18 @@ class App(tk.Tk):
             self.add_combo(row, "Queue", QUEUE_TYPES, self.getter(obj, "queue"), self.setter(obj, "queue", str)); row += 1
             self.add_entry(row, "Queue limit", self.getter(obj, "queue_limit"),
                            self.setter(obj, "queue_limit", int, allow_empty=True)); row += 1
+            self.add_entry(row, "Color (nam)", self.getter(obj, "color"), self.setter(obj, "color", str)); row += 1
             self.add_check(row, "Duplex", obj, "duplex"); row += 1
             ttk.Button(grid, text="Setup...", command=lambda: self.setup_link(obj)).grid(
                 row=row, column=1, sticky="e", padx=4, pady=4)
+        elif kind == "lan":
+            self.add_static(row, "LAN", f"{len(obj.nodes)} nodes, bus at ({fmt(obj.x)}, {fmt(obj.y)})"); row += 1
+            self.add_entry(row, "Nodes", lambda: " ".join(str(n) for n in obj.nodes),
+                           self.setter(obj, "nodes", lambda v: [int(x) for x in v.replace(",", " ").split()])); row += 1
+            self.add_entry(row, "Bandwidth", self.getter(obj, "bandwidth"), self.setter(obj, "bandwidth", str)); row += 1
+            self.add_entry(row, "Delay", self.getter(obj, "delay"), self.setter(obj, "delay", str)); row += 1
+            self.add_combo(row, "MAC", LAN_MACS, self.getter(obj, "mac"), self.setter(obj, "mac", str)); row += 1
+            self.add_combo(row, "Queue", LAN_QUEUES, self.getter(obj, "queue"), self.setter(obj, "queue", str)); row += 1
         elif kind == "flow":
             self.add_static(row, "Flow", f"{obj.src} -> {obj.dst}"); row += 1
             if obj.proto == "TCP":
@@ -1160,6 +1258,11 @@ class App(tk.Tk):
             for name, label, conv in names:  # blank = ns2 default
                 self.add_entry(row, label, self.getter(obj, name),
                                self.setter(obj, name, conv, allow_empty=True)); row += 1
+            if obj.type in TCP_VARIANTS + ["UDP", "Ping"]:
+                self.add_entry(row, "Color (nam)", self.getter(obj, "color"), self.setter(obj, "color", str)); row += 1
+            if obj.type in TCP_VARIANTS:  # "time cwnd" lines every 0.1 s, plotted after a run
+                self.add_entry(row, "cwnd file", self.getter(obj, "cwnd_file"), self.setter(obj, "cwnd_file", str))
+                row += 1
         elif kind == "app":
             agent = self.scene.agent_by_id(obj.agent)
             self.add_static(row, "Application", f"on agent {obj.agent}"); row += 1
@@ -1427,7 +1530,8 @@ class App(tk.Tk):
         self.preview.insert("1.0", text)
         self.preview.configure(state="disabled")
         self.preview.yview_moveto(top)
-        summary = (f"{sc.settings.mode}  |  {len(sc.nodes)} nodes, {len(sc.links)} links, "
+        lans = f"{len(sc.lans)} LAN{'s' if len(sc.lans) != 1 else ''}, " if sc.lans else ""
+        summary = (f"{sc.settings.mode}  |  {len(sc.nodes)} nodes, {len(sc.links)} links, {lans}"
                    f"{len(sc.flows)} flows")
         if errs:
             summary += f"  |  {len(errs)} problem(s)"
@@ -1451,6 +1555,7 @@ class App(tk.Tk):
             ("trace_file", "Trace file", "entry", s.trace_file, None),
             ("nam_file", "NAM file", "entry", s.nam_file, None),
             ("run_nam", "Open NAM when done", "check", s.run_nam, None),
+            ("run_xgraph", "Open xgraph with the cwnd files", "check", s.run_xgraph, None),
             ("width", "Topology width", "entry", fmt(s.width), None),
             ("height", "Topology height", "entry", fmt(s.height), None),
             ("routing", "Routing (wireless)", "combo", s.routing, ROUTING),
@@ -1481,7 +1586,7 @@ class App(tk.Tk):
         s.mode = r["mode"]
         s.stop_time = float(r["stop_time"])
         s.trace_file, s.nam_file = r["trace_file"].strip(), r["nam_file"].strip()
-        s.run_nam = bool(r["run_nam"])
+        s.run_nam, s.run_xgraph = bool(r["run_nam"]), bool(r["run_xgraph"])
         s.width, s.height = float(r["width"]), float(r["height"])
         if s.mode != old_mode and (s.width, s.height) == (old_w, old_h):
             s.width, s.height = DEFAULT_SIZE[s.mode]
@@ -1664,9 +1769,13 @@ class App(tk.Tk):
             return
         workdir = tempfile.mkdtemp(prefix="ns2gen-")
         tcl = os.path.join(workdir, "scenario.tcl")
+        run_scene = copy.deepcopy(self.scene)
+        run_scene.settings.run_xgraph = False  # the container has no xgraph: plot here after the run
         with open(tcl, "w", encoding="utf-8") as fh:
-            fh.write(generate(self.scene))
-        for name in (self.scene.settings.trace_file, self.scene.settings.nam_file):
+            fh.write(generate(run_scene))
+        colors = agent_colors(self.scene)
+        cwnd = [(a.cwnd_file, colors.get(a.id, "")) for a in self.scene.agents if a.cwnd_file]
+        for name in [self.scene.settings.trace_file, self.scene.settings.nam_file] + [f for f, _ in cwnd]:
             folder = os.path.dirname(os.path.realpath(os.path.join(workdir, name)))
             if folder.startswith(os.path.realpath(workdir) + os.sep):  # ns2 does not create subfolders
                 os.makedirs(folder, exist_ok=True)
@@ -1695,15 +1804,20 @@ class App(tk.Tk):
                         out += f"\n--- AWK output\n{run_awk(awk_code, trace)}"
                     elif awk_untrusted:
                         out += "\n--- AWK code from the opened file was not run. Press Run on trace in the AWK tab.\n"
-                results.put((p.returncode, out))
+                series = []
+                for name, color in cwnd:
+                    path = os.path.join(workdir, name)
+                    if p.returncode == 0 and os.path.isfile(path):
+                        series.append((name, color.lower(), read_xy(path)))
+                results.put((p.returncode, out, series))
             except subprocess.TimeoutExpired:
-                results.put((-1, "Timed out after 300 s."))
+                results.put((-1, "Timed out after 300 s.", []))
             except OSError as e:
-                results.put((-1, str(e)))
+                results.put((-1, str(e), []))
 
         def poll():
             try:
-                code, out = results.get_nowait()
+                code, out, series = results.get_nowait()
             except queue.Empty:
                 if win.winfo_exists():
                     win.after(200, poll)
@@ -1711,9 +1825,30 @@ class App(tk.Tk):
             if win.winfo_exists():
                 txt.insert("end", f"{out}\nexit code {code}\nfiles are in {workdir}\n")
                 txt.see("end")
+            if series:
+                self.show_graph("cwnd: " + ", ".join(n for n, _, _ in series), series)
+                if self.scene.settings.run_xgraph and shutil.which("xgraph"):
+                    subprocess.Popen(["xgraph"] + [n for n, _, _ in series], cwd=workdir,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         threading.Thread(target=work, daemon=True).start()
         win.after(200, poll)
+
+    def show_graph(self, title, series):
+        series = [(name, self.tk_color(color, ""), pts) for name, color, pts in series]
+        return GraphWindow(self, title, series)
+
+    def plot_files(self):
+        """Plot "x y" files like xgraph does, e.g. the cwnd files of a run."""
+        paths = filedialog.askopenfilenames(parent=self, title="Plot cwnd or xgraph files")
+        if not paths:
+            return
+        try:
+            series = [(os.path.basename(p), "", read_xy(p)) for p in paths]
+        except OSError as e:
+            messagebox.showerror("Cannot read", str(e), parent=self)
+            return
+        self.show_graph("Plot: " + ", ".join(n for n, _, _ in series), series)
 
     def analyze_trace(self):
         p = filedialog.askopenfilename(parent=self, title="Analyze ns2 trace file",

@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -52,7 +53,8 @@
       "delay": "10ms",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 1,
@@ -61,7 +63,8 @@
       "delay": "20ms",
       "queue": "CBQ",
       "duplex": true,
-      "queue_limit": 20
+      "queue_limit": 20,
+      "color": ""
     }
   ],
   "flows": [
@@ -100,7 +103,9 @@
       "max_cwnd": 20,
       "window_init": 2,
       "tcp_tick": 0.02,
-      "max_burst": 4
+      "max_burst": 4,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 1,
@@ -112,7 +117,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 2,
@@ -124,7 +131,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 3,
@@ -136,7 +145,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 4,
@@ -148,7 +159,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 5,
@@ -160,7 +173,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 6,
@@ -172,7 +187,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 8,
@@ -184,7 +201,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 9,
@@ -196,7 +215,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     }
   ],
   "apps": [
@@ -303,5 +324,6 @@
         0.1
       ]
     }
-  ]
+  ],
+  "lans": []
 }

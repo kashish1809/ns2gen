@@ -31,7 +31,8 @@
       "Gt_": "1e",
       "L_": "1.0; exec rm"
     },
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -88,5 +89,6 @@
     }
   ],
   "agents": [],
-  "apps": []
+  "apps": [],
+  "lans": []
 }

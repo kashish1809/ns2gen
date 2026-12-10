@@ -87,6 +87,11 @@ fn filename_ok(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '-'))
 }
 
+/// `[A-Za-z]+`: a Tk colour name nam understands.
+fn color_ok(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphabetic())
+}
+
 fn one_of(v: &str, allowed: &[&str]) -> bool {
     allowed.contains(&v)
 }
@@ -151,6 +156,39 @@ pub fn validate(scene: &Scene) -> Vec<String> {
                 if q < 1 {
                     errs.push(format!("{tag}: queue limit must be >= 1."));
                 }
+            }
+            if !l.color.is_empty() && !color_ok(&l.color) {
+                errs.push(format!("{tag}: color '{}' must be a color name like blue.", l.color));
+            }
+        }
+        for (i, lan) in scene.lans.iter().enumerate() {
+            let tag = format!("LAN {}", i + 1);
+            for n in &lan.nodes {
+                if !idset.contains(n) {
+                    errs.push(format!("{tag}: unknown node {n}."));
+                }
+            }
+            let mut twice: Vec<i64> = lan.nodes.iter().copied()
+                .filter(|n| lan.nodes.iter().filter(|m| *m == n).count() > 1).collect();
+            twice.sort();
+            twice.dedup();
+            for n in twice {
+                errs.push(format!("{tag}: node {n} is listed twice."));
+            }
+            if lan.nodes.iter().collect::<HashSet<_>>().len() < 2 {
+                errs.push(format!("{tag}: needs at least 2 nodes."));
+            }
+            if !bandwidth_ok(&lan.bandwidth) {
+                errs.push(format!("{tag}: bandwidth '{}' invalid (e.g. 1Mb, 500Kb).", lan.bandwidth));
+            }
+            if !delay_ok(&lan.delay) {
+                errs.push(format!("{tag}: delay '{}' invalid (e.g. 10ms).", lan.delay));
+            }
+            if !one_of(&lan.mac, LAN_MACS) {
+                errs.push(format!("{tag}: unknown MAC '{}'.", lan.mac));
+            }
+            if !one_of(&lan.queue, LAN_QUEUES) {
+                errs.push(format!("{tag}: unknown queue '{}'.", lan.queue));
             }
         }
     } else {
@@ -279,6 +317,11 @@ pub fn validate(scene: &Scene) -> Vec<String> {
                 adj.entry(l.b).or_default().push(l.a);
             }
         }
+        for lan in &scene.lans {
+            for &n in &lan.nodes {
+                adj.entry(n).or_default().extend(lan.nodes.iter().filter(|&&m| m != n));
+            }
+        }
         for f in &scene.flows {
             if !reachable(&adj, f.src, f.dst) {
                 errs.push(format!("Flow {}->{}: no link path between the nodes.", f.src, f.dst));
@@ -315,6 +358,7 @@ fn validate_agents(scene: &Scene, idset: &HashSet<i64>, errs: &mut Vec<String>) 
     if ids.len() != scene.agents.len() {
         errs.push("Duplicate agent ids.".into());
     }
+    let mut files: Vec<&str> = vec![&scene.settings.trace_file, &scene.settings.nam_file];
     for a in &scene.agents {
         let tag = format!("Agent {}", a.id);
         if a.id < 0 {
@@ -337,6 +381,20 @@ fn validate_agents(scene: &Scene, idset: &HashSet<i64>, errs: &mut Vec<String>) 
         }
         if a.tcp_tick.is_some_and(|t| t <= 0.0) {
             errs.push(format!("{tag}: TCP tick must be > 0."));
+        }
+        if !a.color.is_empty() && !color_ok(&a.color) {
+            errs.push(format!("{tag}: color '{}' must be a color name like red.", a.color));
+        }
+        if !a.cwnd_file.is_empty() {
+            if !is_tcp(&a.kind) {
+                errs.push(format!("{tag}: only TCP agents have a cwnd to record."));
+            }
+            if !filename_ok(&a.cwnd_file) {
+                errs.push(format!("{tag}: cwnd file name must use only letters, digits, . _ - /"));
+            } else if files.contains(&a.cwnd_file.as_str()) {
+                errs.push(format!("{tag}: cwnd file '{}' is already used.", a.cwnd_file));
+            }
+            files.push(&a.cwnd_file);
         }
         let Some(peer) = a.peer else { continue };
         let Some(b) = scene.agent_by_id(peer) else {
@@ -585,8 +643,81 @@ fn traffic_lines(ap: &str, p: &App, l: &mut Vec<String>) {
     }
 }
 
+/// Agents that get a nam colour class of their own, numbered after the flows.
+fn colored(scene: &Scene) -> Vec<&Agent> {
+    scene.agents.iter().filter(|a| is_tcp(&a.kind) || a.kind == "UDP" || a.kind == "Ping").collect()
+}
+
+fn color_lines(scene: &Scene, l: &mut Vec<String>) {
+    let nf = scene.flows.len();
+    let mut names: Vec<String> = (0..nf).map(|i| NAM_COLORS[i % NAM_COLORS.len()].to_string()).collect();
+    for (k, a) in colored(scene).iter().enumerate() {
+        names.push(if a.color.is_empty() { NAM_COLORS[(nf + k) % NAM_COLORS.len()].to_string() } else { a.color.clone() });
+    }
+    for (i, c) in names.iter().enumerate() {
+        l.push(format!("$ns color {} {c}", i + 1));
+    }
+    if !names.is_empty() {
+        l.push(String::new());
+    }
+}
+
+fn cwnd_agents(scene: &Scene) -> Vec<&Agent> {
+    scene.agents.iter().filter(|a| !a.cwnd_file.is_empty()).collect()
+}
+
+/// The finish procedure; files are the trace channel variables to close.
+fn finish_lines(scene: &Scene, files: &[&str], l: &mut Vec<String>) {
+    let s = &scene.settings;
+    let mut vars: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+    vars.extend(cwnd_agents(scene).iter().map(|a| format!("cw{}", a.id)));
+    l.push("proc finish {} {".into());
+    l.push(format!("    global ns {}", vars.join(" ")));
+    l.push("    $ns flush-trace".into());
+    for v in &vars {
+        l.push(format!("    close ${v}"));
+    }
+    if s.run_nam {
+        l.push(format!("    exec nam {} &", s.nam_file));
+    }
+    let cws = cwnd_agents(scene);
+    if s.run_xgraph && !cws.is_empty() {
+        let names: Vec<&str> = cws.iter().map(|a| a.cwnd_file.as_str()).collect();
+        l.push(format!("    exec xgraph {} &", names.join(" ")));
+    }
+    push_all(l, &["    exit 0", "}", ""]);
+}
+
+fn cwnd_open(scene: &Scene, l: &mut Vec<String>) {
+    for a in cwnd_agents(scene) {
+        l.push(format!("set cw{} [open {} w]", a.id, a.cwnd_file));
+    }
+}
+
+/// Sample cwnd_ of each recorded agent from its first application start.
+fn cwnd_lines(scene: &Scene, l: &mut Vec<String>) {
+    let agents = cwnd_agents(scene);
+    if agents.is_empty() {
+        return;
+    }
+    l.push(format!("# cwnd every {} s as \"time cwnd\" lines (xgraph reads them)", g(CWND_STEP)));
+    push_all(l, &["proc plotCwnd {agent file} {", "    global ns", "    set now [$ns now]",
+                  "    puts $file \"$now [$agent set cwnd_]\""]);
+    l.push(format!("    $ns at [expr $now + {}] \"plotCwnd $agent $file\"", g(CWND_STEP)));
+    l.push("}".into());
+    for a in agents {
+        let start = scene.apps.iter().filter(|p| p.agent == a.id).map(|p| p.start).fold(None, |m: Option<f64>, s| {
+            Some(m.map_or(s, |m| m.min(s)))
+        });
+        l.push(format!("$ns at {} \"plotCwnd $agent{} $cw{}\"", g(start.unwrap_or(0.0)), a.id, a.id));
+    }
+    l.push(String::new());
+}
+
 fn agent_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<String>, nam_colors: bool) {
-    for (i, a) in scene.agents.iter().enumerate() {
+    let classes: HashMap<i64, usize> =
+        colored(scene).iter().enumerate().map(|(k, a)| (a.id, scene.flows.len() + k + 1)).collect();
+    for a in &scene.agents {
         let ag = format!("agent{}", a.id);
         l.push(format!("# Agent {}: {} on node {}", a.id, a.kind, a.node));
         l.push(format!("set {ag} [new Agent/{}]", a.kind));
@@ -607,8 +738,8 @@ fn agent_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Stri
         if let (true, Some(t)) = (tcp, a.tcp_tick) {
             l.push(format!("${ag} set tcpTick_ {}", g(t)));
         }
-        if nam_colors && (tcp || a.kind == "UDP" || a.kind == "Ping") {
-            l.push(format!("${ag} set class_ {}", scene.flows.len() + i + 1));
+        if let (true, Some(c)) = (nam_colors, classes.get(&a.id)) {
+            l.push(format!("${ag} set class_ {c}"));
         }
         l.push(format!("$ns attach-agent {} ${ag}", node_ref(a.node)));
         l.push(String::new());
@@ -641,6 +772,7 @@ fn agent_block(scene: &Scene, node_ref: &dyn Fn(i64) -> String, l: &mut Vec<Stri
         }
         l.push(String::new());
     }
+    cwnd_lines(scene, l);
 }
 
 /// ns2 fails on a CBQ link without classes: give it one class that takes every flow.
@@ -672,22 +804,15 @@ fn wired(scene: &Scene) -> String {
     let mut l: Vec<String> = Vec::new();
     push_all(&mut l, &["# Generated by ns2gen (wired scenario)", "", "set ns [new Simulator]", ""]);
 
-    let n_colors = scene.flows.len() + scene.agents.len();
-    if n_colors > 0 {
-        for i in 0..n_colors {
-            l.push(format!("$ns color {} {}", i + 1, NAM_COLORS[i % NAM_COLORS.len()]));
-        }
-        l.push(String::new());
-    }
+    let n_colors = scene.flows.len() + colored(scene).len();
+    color_lines(scene, &mut l);
     l.push(format!("set tf [open {} w]", s.trace_file));
     l.push("$ns trace-all $tf".into());
     l.push(format!("set nf [open {} w]", s.nam_file));
-    push_all(&mut l, &["$ns namtrace-all $nf", "", "proc finish {} {", "    global ns nf tf",
-                       "    $ns flush-trace", "    close $nf", "    close $tf"]);
-    if s.run_nam {
-        l.push(format!("    exec nam {} &", s.nam_file));
-    }
-    push_all(&mut l, &["    exit 0", "}", ""]);
+    l.push("$ns namtrace-all $nf".into());
+    cwnd_open(scene, &mut l);
+    l.push(String::new());
+    finish_lines(scene, &["nf", "tf"], &mut l);
 
     for n in &nodes {
         let note = if n.label.is_empty() { String::new() } else { format!("  ;# {}", n.label) };
@@ -704,6 +829,10 @@ fn wired(scene: &Scene) -> String {
                 l.push(format!("$ns {op} {} {} orient {o}", r(lk.a), r(lk.b)));
             }
         }
+        if !lk.color.is_empty() {
+            let op = if lk.duplex { "duplex-link-op" } else { "simplex-link-op" };
+            l.push(format!("$ns {op} {} {} color \"{}\"", r(lk.a), r(lk.b), lk.color));
+        }
         if lk.queue == "CBQ" {
             cbq_lines(&r(lk.a), &r(lk.b), lk.queue_limit, n_colors, &mut l);
             if lk.duplex {
@@ -719,6 +848,29 @@ fn wired(scene: &Scene) -> String {
         }
     }
     if !scene.links.is_empty() {
+        l.push(String::new());
+    }
+    if !scene.lans.is_empty() {
+        l.push("LanRouter set debug_ 0  ;# without it ns2 warns about a missing class variable".into());
+    }
+    for (i, lan) in scene.lans.iter().enumerate() {
+        let members: Vec<String> = lan.nodes.iter().map(|&n| r(n)).collect();
+        l.push(format!(
+            "set lan{i} [$ns newLan \"{}\" {} {} -llType LL -ifqType {} -macType {} -chanType Channel]",
+            members.join(" "), lan.bandwidth, lan.delay, lan.queue, lan.mac
+        ));
+        if lan.queue == "Queue/RED" {
+            // RED reads the bandwidth from its link; a LAN queue has none and ns2 dies (SIGFPE)
+            l.push("# RED needs a link to read the bandwidth from: give each LAN queue one".into());
+            l.push(format!("foreach n [list {}] {{", members.join(" ")));
+            l.push("    set dl [new DelayLink]".into());
+            l.push(format!("    $dl set bandwidth_ {}", lan.bandwidth));
+            l.push(format!("    $dl set delay_ {}", lan.delay));
+            l.push(format!("    [[$lan{i} set lanIface_($n)] set ifq_] link $dl"));
+            l.push("}".into());
+        }
+    }
+    if !scene.lans.is_empty() {
         l.push(String::new());
     }
 
@@ -790,8 +942,10 @@ fn wireless(scene: &Scene) -> String {
     l.push(format!("set tracefd [open {} w]", s.trace_file));
     l.push("$ns trace-all $tracefd".into());
     l.push(format!("set namtrace [open {} w]", s.nam_file));
+    l.push("$ns namtrace-all-wireless $namtrace $val(x) $val(y)".into());
+    cwnd_open(scene, &mut l);
     push_all(&mut l, &[
-        "$ns namtrace-all-wireless $namtrace $val(x) $val(y)", "",
+        "",
         "set topo [new Topography]", "$topo load_flatgrid $val(x) $val(y)",
         "create-god $val(nn)", "set chan [new $val(chan)]", "",
         "$ns node-config -adhocRouting $val(rp) \\", "    -llType $val(ll) \\",
@@ -805,15 +959,8 @@ fn wireless(scene: &Scene) -> String {
     l.push(format!("    -routerTrace {} \\", on(s.router_trace)));
     l.push(format!("    -macTrace {} \\", on(s.mac_trace)));
     l.push(format!("    -movementTrace {}", on(s.movement_trace)));
-    push_all(&mut l, &[
-        "",
-        "proc finish {} {", "    global ns tracefd namtrace",
-        "    $ns flush-trace", "    close $tracefd", "    close $namtrace",
-    ]);
-    if s.run_nam {
-        l.push(format!("    exec nam {} &", s.nam_file));
-    }
-    push_all(&mut l, &["    exit 0", "}", ""]);
+    l.push(String::new());
+    finish_lines(scene, &["tracefd", "namtrace"], &mut l);
 
     for n in &nodes {
         let i = idx[&n.id];

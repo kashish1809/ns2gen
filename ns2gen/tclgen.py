@@ -8,7 +8,8 @@ from typing import Dict, List
 
 from .model import (
     Scene, QUEUE_TYPES, TCP_VARIANTS, UDP_APPS, AGENT_TYPES, agent_apps, agent_peers, ROUTING, MAC_TYPES, PROP_MODELS,
-    IFQ_TYPES, ANTENNAS, PHY_TYPES, CHANNELS, LL_TYPES, RADIO_PARAMS, RADIO_RATES,
+    IFQ_TYPES, ANTENNAS, PHY_TYPES, CHANNELS, LL_TYPES, RADIO_PARAMS, RADIO_RATES, LAN_MACS, LAN_QUEUES,
+    CWND_STEP,
 )
 
 NAM_COLORS = ["Blue", "Red", "Green", "Orange", "Purple", "Brown", "Magenta", "Cyan"]
@@ -19,6 +20,7 @@ _DELAY_RE = re.compile(r"^\d+(\.\d+)?(s|ms|us)\Z", re.ASCII)
 _RATE_RE = re.compile(r"^\d+(\.\d+)?[kKmMgG]?\Z", re.ASCII)
 _FILE_RE = re.compile(r"^[\w./-]+\Z")
 _NUM_RE = re.compile(r"^\d+(\.\d+)?([eE][-+]?\d+)?\Z", re.ASCII)
+_COLOR_RE = re.compile(r"^[A-Za-z]+\Z", re.ASCII)
 RADIO_NAMES = [name for name, _, _ in RADIO_PARAMS]
 
 
@@ -74,6 +76,25 @@ def validate(scene: Scene) -> List[str]:
                 errs.append(f"{tag}: unknown queue '{l.queue}'.")
             if l.queue_limit is not None and l.queue_limit < 1:
                 errs.append(f"{tag}: queue limit must be >= 1.")
+            if l.color and not _COLOR_RE.match(l.color):
+                errs.append(f"{tag}: color '{l.color}' must be a color name like blue.")
+        for i, lan in enumerate(scene.lans):
+            tag = f"LAN {i + 1}"
+            for n in lan.nodes:
+                if n not in idset:
+                    errs.append(f"{tag}: unknown node {n}.")
+            for n in sorted({n for n in lan.nodes if lan.nodes.count(n) > 1}):
+                errs.append(f"{tag}: node {n} is listed twice.")
+            if len(set(lan.nodes)) < 2:
+                errs.append(f"{tag}: needs at least 2 nodes.")
+            if not _BW_RE.match(lan.bandwidth):
+                errs.append(f"{tag}: bandwidth '{lan.bandwidth}' invalid (e.g. 1Mb, 500Kb).")
+            if not _DELAY_RE.match(lan.delay):
+                errs.append(f"{tag}: delay '{lan.delay}' invalid (e.g. 10ms).")
+            if lan.mac not in LAN_MACS:
+                errs.append(f"{tag}: unknown MAC '{lan.mac}'.")
+            if lan.queue not in LAN_QUEUES:
+                errs.append(f"{tag}: unknown queue '{lan.queue}'.")
     else:
         for n in scene.nodes:
             if not (0 <= n.x <= s.width and 0 <= n.y <= s.height):
@@ -155,6 +176,9 @@ def validate(scene: Scene) -> List[str]:
             adj[l.a].add(l.b)
             if l.duplex:
                 adj[l.b].add(l.a)
+        for lan in scene.lans:
+            for n in lan.nodes:
+                adj[n].update(m for m in lan.nodes if m != n)
         for f in scene.flows:
             if not _reachable(adj, f.src, f.dst):
                 errs.append(f"Flow {f.src}->{f.dst}: no link path between the nodes.")
@@ -194,6 +218,7 @@ def _validate_agents(scene: Scene, idset, errs: List[str]) -> None:
     if len(set(ids)) != len(ids):
         errs.append("Duplicate agent ids.")
     targets = [a.peer for a in scene.agents if a.peer is not None]
+    files = [scene.settings.trace_file, scene.settings.nam_file]
     for a in scene.agents:
         tag = f"Agent {a.id}"
         if a.id < 0:
@@ -210,6 +235,16 @@ def _validate_agents(scene: Scene, idset, errs: List[str]) -> None:
             errs.append(f"{tag}: packet size must be 1..65535.")
         if a.tcp_tick is not None and a.tcp_tick <= 0:
             errs.append(f"{tag}: TCP tick must be > 0.")
+        if a.color and not _COLOR_RE.match(a.color):
+            errs.append(f"{tag}: color '{a.color}' must be a color name like red.")
+        if a.cwnd_file:
+            if a.type not in TCP_VARIANTS:
+                errs.append(f"{tag}: only TCP agents have a cwnd to record.")
+            if not _FILE_RE.match(a.cwnd_file):
+                errs.append(f"{tag}: cwnd file name must use only letters, digits, . _ - /")
+            elif a.cwnd_file in files:
+                errs.append(f"{tag}: cwnd file '{a.cwnd_file}' is already used.")
+            files.append(a.cwnd_file)
         if a.peer is None:
             continue
         b = scene.agent_by_id(a.peer)
@@ -393,8 +428,62 @@ def _traffic_lines(ap: str, kind: str, p, lines: List[str]) -> None:
             lines.append(f"${ap} set shape_ {g(p.shape)}")
 
 
+def _colored(scene: Scene):
+    """Agents that get a nam colour class of their own, numbered after the flows."""
+    return [a for a in scene.agents if a.type in TCP_VARIANTS + ["UDP", "Ping"]]
+
+
+def agent_colors(scene: Scene) -> Dict[int, str]:
+    """nam colour of each agent that has a class: agent id -> colour name."""
+    n = len(scene.flows)
+    return {a.id: a.color or NAM_COLORS[(n + k) % len(NAM_COLORS)] for k, a in enumerate(_colored(scene))}
+
+
+def _color_lines(scene: Scene) -> List[str]:
+    names = [NAM_COLORS[i % len(NAM_COLORS)] for i in range(len(scene.flows))]
+    names += [a.color or NAM_COLORS[(len(scene.flows) + k) % len(NAM_COLORS)]
+              for k, a in enumerate(_colored(scene))]
+    return [f"$ns color {i + 1} {c}" for i, c in enumerate(names)] + ([""] if names else [])
+
+
+def _cwnd_vars(scene: Scene) -> List[str]:
+    return [f"cw{a.id}" for a in scene.agents if a.cwnd_file]
+
+
+def _finish(scene: Scene, files: List[str]) -> List[str]:
+    """The finish procedure; files are the trace channel variables to close."""
+    s, cws = scene.settings, _cwnd_vars(scene)
+    L = ["proc finish {} {", "    global " + " ".join(["ns"] + files + cws), "    $ns flush-trace"]
+    L += [f"    close ${v}" for v in files + cws]
+    if s.run_nam:
+        L.append(f"    exec nam {s.nam_file} &")
+    if s.run_xgraph and cws:
+        L.append("    exec xgraph " + " ".join(a.cwnd_file for a in scene.agents if a.cwnd_file) + " &")
+    return L + ["    exit 0", "}", ""]
+
+
+def _cwnd_open(scene: Scene) -> List[str]:
+    return [f"set cw{a.id} [open {a.cwnd_file} w]" for a in scene.agents if a.cwnd_file]
+
+
+def _cwnd_lines(scene: Scene, lines: List[str]) -> None:
+    """Sample cwnd_ of each recorded agent from its first application start."""
+    agents = [a for a in scene.agents if a.cwnd_file]
+    if not agents:
+        return
+    lines += [f"# cwnd every {g(CWND_STEP)} s as \"time cwnd\" lines (xgraph reads them)",
+              "proc plotCwnd {agent file} {", "    global ns", "    set now [$ns now]",
+              '    puts $file "$now [$agent set cwnd_]"',
+              f'    $ns at [expr $now + {g(CWND_STEP)}] "plotCwnd $agent $file"', "}"]
+    for a in agents:
+        start = min((p.start for p in scene.apps if p.agent == a.id), default=0.0)
+        lines.append(f'$ns at {g(start)} "plotCwnd $agent{a.id} $cw{a.id}"')
+    lines.append("")
+
+
 def _agent_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> None:
-    for i, a in enumerate(scene.agents):
+    classes = {a.id: len(scene.flows) + k + 1 for k, a in enumerate(_colored(scene))}
+    for a in scene.agents:
         ag = f"agent{a.id}"
         lines.append(f"# Agent {a.id}: {a.type} on node {a.node}")
         lines.append(f"set {ag} [new Agent/{a.type}]")
@@ -408,8 +497,8 @@ def _agent_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> 
                 lines.append(f"${ag} set {attr} {val}")
         if a.type in TCP_VARIANTS and a.tcp_tick is not None:
             lines.append(f"${ag} set tcpTick_ {g(a.tcp_tick)}")
-        if nam_colors and a.type in TCP_VARIANTS + ["UDP", "Ping"]:
-            lines.append(f"${ag} set class_ {len(scene.flows) + i + 1}")
+        if nam_colors and a.id in classes:
+            lines.append(f"${ag} set class_ {classes[a.id]}")
         lines.append(f"$ns attach-agent {node_ref(a.node)} ${ag}")
         lines.append("")
     if any(a.peer is not None for a in scene.agents):
@@ -429,6 +518,7 @@ def _agent_block(scene: Scene, node_ref, lines: List[str], nam_colors: bool) -> 
             lines.append(f'$ns at {g(p.start)} "${ap} start"')
             lines.append(f'$ns at {g(p.stop)} "${ap} stop"')
         lines.append("")
+    _cwnd_lines(scene, lines)
 
 
 def _cbq_lines(a: str, b: str, limit, flow_ids: int) -> List[str]:
@@ -440,6 +530,14 @@ def _cbq_lines(a: str, b: str, limit, flow_ids: int) -> List[str]:
             "$cbql insert $cbqt", "$cbql insert $cbqc", f"$cbql bind $cbqc 0 {flow_ids}"]
 
 
+def _red_lan_lines(lan_var: str, members: str, lan) -> List[str]:
+    """RED reads the bandwidth from its link; a LAN queue has none and ns2 dies (SIGFPE)."""
+    return ["# RED needs a link to read the bandwidth from: give each LAN queue one",
+            f"foreach n [list {members}] {{", "    set dl [new DelayLink]",
+            f"    $dl set bandwidth_ {lan.bandwidth}", f"    $dl set delay_ {lan.delay}",
+            f"    [[${lan_var} set lanIface_($n)] set ifq_] link $dl", "}"]
+
+
 def _wired(scene: Scene) -> str:
     s = scene.settings
     nodes = sorted(scene.nodes, key=lambda n: n.id)
@@ -447,18 +545,11 @@ def _wired(scene: Scene) -> str:
     ref = lambda nid: f"$n{idx[nid]}"
     L: List[str] = ["# Generated by ns2gen (wired scenario)", "", "set ns [new Simulator]", ""]
 
-    n_colors = len(scene.flows) + len(scene.agents)
-    if n_colors:
-        for i in range(n_colors):
-            L.append(f"$ns color {i + 1} {NAM_COLORS[i % len(NAM_COLORS)]}")
-        L.append("")
+    n_colors = len(scene.flows) + len(_colored(scene))
+    L += _color_lines(scene)
     L += [f"set tf [open {s.trace_file} w]", "$ns trace-all $tf",
-          f"set nf [open {s.nam_file} w]", "$ns namtrace-all $nf", "",
-          "proc finish {} {", "    global ns nf tf", "    $ns flush-trace",
-          "    close $nf", "    close $tf"]
-    if s.run_nam:
-        L.append(f"    exec nam {s.nam_file} &")
-    L += ["    exit 0", "}", ""]
+          f"set nf [open {s.nam_file} w]", "$ns namtrace-all $nf"] + _cwnd_open(scene) + [""]
+    L += _finish(scene, ["nf", "tf"])
 
     for n in nodes:
         note = f"  ;# {n.label}" if n.label else ""
@@ -472,6 +563,9 @@ def _wired(scene: Scene) -> str:
         if o:
             op = "duplex-link-op" if l.duplex else "simplex-link-op"
             L.append(f"$ns {op} {ref(l.a)} {ref(l.b)} orient {o}")
+        if l.color:
+            op = "duplex-link-op" if l.duplex else "simplex-link-op"
+            L.append(f'$ns {op} {ref(l.a)} {ref(l.b)} color "{l.color}"')
         if l.queue == "CBQ":
             L += _cbq_lines(ref(l.a), ref(l.b), l.queue_limit, n_colors)
             if l.duplex:
@@ -481,6 +575,16 @@ def _wired(scene: Scene) -> str:
             if l.duplex:
                 L.append(f"$ns queue-limit {ref(l.b)} {ref(l.a)} {l.queue_limit}")
     if scene.links:
+        L.append("")
+    if scene.lans:
+        L.append("LanRouter set debug_ 0  ;# without it ns2 warns about a missing class variable")
+    for i, lan in enumerate(scene.lans):
+        members = " ".join(ref(n) for n in lan.nodes)
+        L.append(f'set lan{i} [$ns newLan "{members}" {lan.bandwidth} {lan.delay} '
+                 f'-llType LL -ifqType {lan.queue} -macType {lan.mac} -chanType Channel]')
+        if lan.queue == "Queue/RED":
+            L += _red_lan_lines(f"lan{i}", members, lan)
+    if scene.lans:
         L.append("")
 
     _flow_block(scene, ref, L, nam_colors=True)
@@ -539,7 +643,7 @@ def _wireless(scene: Scene) -> str:
     L += ["", "set ns [new Simulator]",
           f"set tracefd [open {s.trace_file} w]", "$ns trace-all $tracefd",
           f"set namtrace [open {s.nam_file} w]",
-          "$ns namtrace-all-wireless $namtrace $val(x) $val(y)", "",
+          "$ns namtrace-all-wireless $namtrace $val(x) $val(y)"] + _cwnd_open(scene) + ["",
           "set topo [new Topography]", "$topo load_flatgrid $val(x) $val(y)",
           "create-god $val(nn)", "set chan [new $val(chan)]", "",
           "$ns node-config -adhocRouting $val(rp) \\", "    -llType $val(ll) \\",
@@ -548,12 +652,8 @@ def _wireless(scene: Scene) -> str:
           "    -propType $val(prop) \\", "    -phyType $val(netif) \\",
           "    -channel $chan \\", "    -topoInstance $topo \\",
           f"    -agentTrace {_on(s.agent_trace)} \\", f"    -routerTrace {_on(s.router_trace)} \\",
-          f"    -macTrace {_on(s.mac_trace)} \\", f"    -movementTrace {_on(s.movement_trace)}", "",
-          "proc finish {} {", "    global ns tracefd namtrace",
-          "    $ns flush-trace", "    close $tracefd", "    close $namtrace"]
-    if s.run_nam:
-        L.append(f"    exec nam {s.nam_file} &")
-    L += ["    exit 0", "}", ""]
+          f"    -macTrace {_on(s.mac_trace)} \\", f"    -movementTrace {_on(s.movement_trace)}", ""]
+    L += _finish(scene, ["tracefd", "namtrace"])
 
     for n in nodes:
         i = idx[n.id]

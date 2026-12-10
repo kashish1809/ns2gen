@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -88,7 +89,8 @@
       "delay": "1.25ms",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 0,
@@ -97,7 +99,8 @@
       "delay": "2.25ms",
       "queue": "RED",
       "duplex": false,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 0,
@@ -106,7 +109,8 @@
       "delay": "3.25ms",
       "queue": "FQ",
       "duplex": true,
-      "queue_limit": 30
+      "queue_limit": 30,
+      "color": ""
     },
     {
       "a": 0,
@@ -115,7 +119,8 @@
       "delay": "4.25ms",
       "queue": "SFQ",
       "duplex": false,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 0,
@@ -124,7 +129,8 @@
       "delay": "5.25ms",
       "queue": "DRR",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 0,
@@ -133,7 +139,8 @@
       "delay": "6.25ms",
       "queue": "DropTail",
       "duplex": false,
-      "queue_limit": 60
+      "queue_limit": 60,
+      "color": ""
     },
     {
       "a": 0,
@@ -142,7 +149,8 @@
       "delay": "7.25ms",
       "queue": "RED",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 0,
@@ -151,7 +159,8 @@
       "delay": "8.25ms",
       "queue": "FQ",
       "duplex": false,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     }
   ],
   "flows": [
@@ -400,5 +409,6 @@
   ],
   "movements": [],
   "agents": [],
-  "apps": []
+  "apps": [],
+  "lans": []
 }

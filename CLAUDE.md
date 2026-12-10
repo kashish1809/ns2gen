@@ -20,7 +20,8 @@ ns2gen/history.py    undo/redo over JSON snapshots
 ns2gen/trace.py      trace analysis: packet counts, per-flow stats (Python only)
 ns2gen/radio.py      transmission/carrier-sense range from wireless settings (display only)
 ns2gen/awkrun.py     runs the user's AWK code on a trace (gawk --sandbox when present)
-ns2gen/gui.py        Tkinter app (only file that imports tkinter)
+ns2gen/gui.py        Tkinter app (with graphwin.py, the only files that import tkinter)
+ns2gen/graphwin.py   cwnd / xgraph-style plot window (Python only)
 ns2gen/cli.py        entry point; --export runs without a display
 tests/               pytest; make_golden.py writes tests/golden/*
 rust/src/            json.rs, model.rs, tclgen.rs, main.rs (std only)
@@ -80,3 +81,13 @@ Always run all three test commands after changing generator code.
   must exist before ns2 runs.
 - `exec nam ...` in `finish` fails on a machine with no display.
 - Wireless traces get large quickly.
+- `newLan` reads only `-macType X` style options after the delay; bare words are ignored, so a
+  LAN written as `... 40ms LL Queue/DropTail Mac/802_3 Channel` runs with plain `Mac`. A line
+  break inside `[...]` ends the command. ns2gen always writes the options in full.
+- `Queue/RED` as a LAN queue crashes ns2 2.35 (SIGFPE): RED reads the bandwidth from its link
+  and a LAN queue has none. ns2gen gives each one a `DelayLink` with the LAN's bandwidth.
+- `Mac/802_3` frames hold 1518 bytes (TCP `packetSize_` up to 1464, UDP up to 1504). Bigger
+  ones print "frame is too big" but are still delivered.
+- On a LAN every member that is not the receiver logs a `d` line for each frame it discards.
+  AWK drop counters count these too, so they are not congestion drops.
+- A LAN needs `LanRouter set debug_ 0` or ns2 prints a missing class variable warning.

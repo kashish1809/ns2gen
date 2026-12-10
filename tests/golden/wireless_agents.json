@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -66,7 +67,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 1,
@@ -78,7 +81,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 2,
@@ -90,7 +95,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": "cwnd.txt"
     },
     {
       "id": 3,
@@ -102,7 +109,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     }
   ],
   "apps": [
@@ -148,5 +157,6 @@
       "shape": 1.5,
       "times": []
     }
-  ]
+  ],
+  "lans": []
 }

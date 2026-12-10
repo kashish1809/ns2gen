@@ -1,0 +1,8 @@
+Link 0-1: color '#ff0000' must be a color name like blue.
+LAN 1: unknown node 7.
+LAN 1: node 1 is listed twice.
+LAN 2: needs at least 2 nodes.
+LAN 2: bandwidth 'fast' invalid (e.g. 1Mb, 500Kb).
+LAN 2: delay '1 ms' invalid (e.g. 10ms).
+LAN 2: unknown MAC 'Mac/802_11'.
+LAN 2: unknown queue 'Queue/FQ'.

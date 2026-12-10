@@ -13,7 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
-from ns2gen.model import Agent, App, Scene, Node, Link, Flow, Movement, Settings, RADIO_80211B  # noqa: E402
+from ns2gen.model import Agent, App, Lan, Scene, Node, Link, Flow, Movement, Settings, RADIO_80211B  # noqa: E402
 from ns2gen.tclgen import generate, validate, g  # noqa: E402
 
 OUT = os.path.join(HERE, "golden")
@@ -176,6 +176,26 @@ def wireless_agents():
     sc.agents = [Agent(0, 0, "Ping", peer=1), Agent(1, 2, "Ping"), Agent(2, 1, "TCP", peer=3), Agent(3, 2, "TCPSink")]
     sc.agents[0].packet_size, sc.agents[1].packet_size = 500, 300
     sc.apps = [App(0, "Ping", 1, 9, interval=2), App(2, "FTP", 2, 8), App(1, "Ping", 1.5, 2)]
+    sc.agents[2].cwnd_file = "cwnd.txt"
+    return sc
+
+
+def wired_lan():
+    """Program 03 shape: two TCP senders into a LAN, cwnd recorded for xgraph."""
+    sc = Scene()
+    sc.settings = Settings(stop_time=10, trace_file="pg3.tr", nam_file="pg3.nam", run_xgraph=True)
+    sc.nodes = [Node(i, x, y) for i, (x, y) in enumerate([(100, 400), (250, 250), (100, 100), (400, 250),
+                                                          (550, 150), (550, 350)])]
+    sc.links = [Link(0, 1, "100.0Mb", "10ms", queue_limit=50, color="blue"),
+                Link(2, 1, "100.0Mb", "10ms", queue_limit=20, color="green"),
+                Link(1, 3, "100.0Mb", "10ms", queue_limit=50), Link(3, 4, duplex=False, color="Red")]
+    sc.lans = [Lan([3, 4, 5], "1Mb", "40ms", "Mac", x=500, y=250), Lan([0, 2], "2Mb", "1ms", queue="Queue/RED")]
+    sc.flows = [Flow(0, 5, "UDP", app="CBR", start=1, stop=2)]
+    sc.agents = [Agent(0, 0, "TCP/Reno", peer=1, packet_size=1500, window=8000, color="Yellow", cwnd_file="WinFileReno"),
+                 Agent(1, 4, "TCPSink"),
+                 Agent(3, 2, "TCP/Reno", peer=4, packet_size=1500, window=8000, cwnd_file="WinFileNewReno"),
+                 Agent(4, 5, "TCPSink"), Agent(5, 2, "TCP", peer=6, cwnd_file="idle.cw"), Agent(6, 0, "TCPSink")]
+    sc.apps = [App(0, "FTP", 0.1, 10), App(3, "FTP", 0.1, 10), App(0, "FTP", 0.05, 1)]
     return sc
 
 
@@ -190,6 +210,18 @@ def err_agents():
     sc.apps = [App(50), App(1, "FTP"), App(3, "FTP", start=-1, stop=-2), App(6, "CBR", 1, 99, rate="x", packet_size=0, interval=0),
                App(3, "Pareto", burst_time=0, shape=1), App(4, "Ping", interval=-1), App(3, "Exponential", idle_time=0),
                App(3, "CBR", times=[1]), App(4, "Ping", times=[0.5, 6, -1])]
+    sc.agents[0].color, sc.agents[0].cwnd_file = "light blue", "out.tr"
+    sc.agents[3].cwnd_file = "a b"
+    sc.agents[4].cwnd_file = sc.agents[5].cwnd_file = "ping.cw"
+    return sc
+
+
+def err_lan():
+    sc = Scene()
+    sc.nodes = [Node(0, 1, 1), Node(1, 2, 2), Node(2, 3, 3), Node(3, 4, 4)]
+    sc.links = [Link(0, 1, color="#ff0000")]
+    sc.lans = [Lan([1, 7, 1]), Lan([2], "fast", "1 ms", "Mac/802_11", "Queue/FQ"), Lan([1, 2])]
+    sc.agents = [Agent(0, 0, "TCP", peer=1), Agent(1, 3, "TCPSink")]
     return sc
 
 
@@ -290,7 +322,7 @@ SCENES = {
     "wired_apps": wired_apps, "wireless_apps": wireless_apps, "err_apps": err_apps,
     "wireless_radio": wireless_radio, "err_radio": err_radio, "err_line_breaks": err_line_breaks,
     "wired_agents": wired_agents, "wireless_agents": wireless_agents, "err_agents": err_agents,
-    "err_agent_paths": err_agent_paths,
+    "err_agent_paths": err_agent_paths, "wired_lan": wired_lan, "err_lan": err_lan,
     "err_wired_many": err_wired_many, "err_flows_many": err_flows_many,
     "err_wireless_many": err_wireless_many, "err_wireless_size": err_wireless_size,
     "err_unreachable": err_unreachable, "err_simplex": err_simplex,

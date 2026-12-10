@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -58,7 +59,8 @@
       "delay": "10",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 1,
@@ -67,7 +69,8 @@
       "delay": "10ms",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 0,
@@ -76,7 +79,8 @@
       "delay": "10ms",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 0,
@@ -85,7 +89,8 @@
       "delay": "10ms",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     },
     {
       "a": 1,
@@ -94,7 +99,8 @@
       "delay": "5 ms",
       "queue": "Foo",
       "duplex": true,
-      "queue_limit": 0
+      "queue_limit": 0,
+      "color": ""
     },
     {
       "a": 1,
@@ -103,7 +109,8 @@
       "delay": "3us",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     }
   ],
   "flows": [
@@ -154,5 +161,6 @@
   ],
   "movements": [],
   "agents": [],
-  "apps": []
+  "apps": [],
+  "lans": []
 }

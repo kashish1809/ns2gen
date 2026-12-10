@@ -20,6 +20,9 @@ ANTENNAS = ["Antenna/OmniAntenna"]
 PHY_TYPES = ["Phy/WirelessPhy"]
 CHANNELS = ["Channel/WirelessChannel"]
 LL_TYPES = ["LL"]
+LAN_MACS = ["Mac/802_3", "Mac"]             # Mac is what ns2 uses when newLan gets no -macType
+LAN_QUEUES = ["Queue/DropTail", "Queue/RED"]
+CWND_STEP = 0.1                             # seconds between cwnd samples written to a cwnd file
 # Optional radio parameters: (ns2 name, TCL class, comment). Written in this order, only when set.
 RADIO_PARAMS = [
     ("Gt_", "Antenna/OmniAntenna", "transmit antenna gain"),
@@ -63,6 +66,7 @@ class Link:
     queue: str = "DropTail"
     duplex: bool = True
     queue_limit: Optional[int] = None
+    color: str = ""                        # nam colour of the link, e.g. blue
 
 
 @dataclass
@@ -106,6 +110,8 @@ class Agent:
     window_init: Optional[int] = None
     tcp_tick: Optional[float] = None
     max_burst: Optional[int] = None
+    color: str = ""                        # nam colour of its packets (default: from a palette)
+    cwnd_file: str = ""                    # TCP: write "time cwnd" here every CWND_STEP seconds
 
 
 @dataclass
@@ -137,6 +143,18 @@ def agent_peers(agent_type: str) -> List[str]:
     if agent_type in TCP_VARIANTS:
         return SINK_TYPES
     return {"UDP": ["Null"], "Ping": ["Ping"]}.get(agent_type, [])
+
+
+@dataclass
+class Lan:
+    """A shared LAN segment ($ns newLan): every member node reaches every other."""
+    nodes: List[int] = field(default_factory=list)
+    bandwidth: str = "1Mb"
+    delay: str = "40ms"
+    mac: str = "Mac/802_3"
+    queue: str = "Queue/DropTail"
+    x: float = 0.0                 # where the bus is drawn
+    y: float = 0.0
 
 
 @dataclass
@@ -173,6 +191,7 @@ class Settings:
     movement_trace: bool = True
     radio: Dict[str, str] = field(default_factory=dict)  # RADIO_PARAMS name -> value text
     awk: str = ""                  # AWK code run on the trace after ns2 (GUI only)
+    run_xgraph: bool = False       # finish opens the cwnd files in xgraph
 
     def preset(self) -> Dict:
         return {k: v for k, v in asdict(self).items() if k in PRESET_KEYS}
@@ -194,6 +213,14 @@ def _with_times(apps: List["App"]) -> List["App"]:
     return apps
 
 
+def _with_members(lans: List["Lan"]) -> List["Lan"]:
+    for lan in lans:
+        if not isinstance(lan.nodes, list) or any(isinstance(n, bool) or not isinstance(n, int)
+                                                   for n in lan.nodes):
+            raise ValueError("LAN 'nodes' must be a list of node ids")
+    return lans
+
+
 def _radio(d: Dict) -> Dict[str, str]:
     if not isinstance(d, dict) or not all(isinstance(v, str) for v in d.values()):
         raise ValueError("'radio' must map parameter names to text values.")
@@ -209,6 +236,7 @@ class Scene:
     movements: List[Movement] = field(default_factory=list)
     agents: List[Agent] = field(default_factory=list)
     apps: List[App] = field(default_factory=list)
+    lans: List[Lan] = field(default_factory=list)
 
     # ---- helpers -------------------------------------------------------
     def node_by_id(self, nid: int) -> Optional[Node]:
@@ -230,6 +258,8 @@ class Scene:
         self.links = [l for l in self.links if nid not in (l.a, l.b)]
         self.flows = [f for f in self.flows if nid not in (f.src, f.dst)]
         self.movements = [m for m in self.movements if m.node != nid]
+        for lan in self.lans:
+            lan.nodes = [x for x in lan.nodes if x != nid]
         for a in [a for a in self.agents if a.node == nid]:
             self.remove_agent(a.id)
 
@@ -265,6 +295,7 @@ class Scene:
             "movements": [asdict(m) for m in self.movements],
             "agents": [asdict(a) for a in self.agents],
             "apps": [asdict(p) for p in self.apps],
+            "lans": [asdict(x) for x in self.lans],
         }
 
     @staticmethod
@@ -284,6 +315,7 @@ class Scene:
             movements=build(Movement, d.get("movements", [])),
             agents=build(Agent, d.get("agents", [])),
             apps=_with_times(build(App, d.get("apps", []))),
+            lans=_with_members(build(Lan, d.get("lans", []))),
         )
 
     def save(self, path: str) -> None:

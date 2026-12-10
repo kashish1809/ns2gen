@@ -43,6 +43,11 @@ pub const ANTENNAS: &[&str] = &["Antenna/OmniAntenna"];
 pub const PHY_TYPES: &[&str] = &["Phy/WirelessPhy"];
 pub const CHANNELS: &[&str] = &["Channel/WirelessChannel"];
 pub const LL_TYPES: &[&str] = &["LL"];
+/// Mac is what ns2 uses when newLan gets no -macType.
+pub const LAN_MACS: &[&str] = &["Mac/802_3", "Mac"];
+pub const LAN_QUEUES: &[&str] = &["Queue/DropTail", "Queue/RED"];
+/// Seconds between cwnd samples written to a cwnd file.
+pub const CWND_STEP: f64 = 0.1;
 /// Optional radio parameters: (ns2 name, TCL class, comment). Written in this order, only when set.
 pub const RADIO_PARAMS: &[(&str, &str, &str)] = &[
     ("Gt_", "Antenna/OmniAntenna", "transmit antenna gain"),
@@ -78,12 +83,14 @@ pub struct Link {
     pub queue: String,
     pub duplex: bool,
     pub queue_limit: Option<i64>,
+    /// nam colour of the link, e.g. blue
+    pub color: String,
 }
 
 impl Link {
     pub fn new(a: i64, b: i64) -> Self {
         Link { a, b, bandwidth: "1Mb".into(), delay: "10ms".into(), queue: "DropTail".into(),
-               duplex: true, queue_limit: None }
+               duplex: true, queue_limit: None, color: String::new() }
     }
 }
 
@@ -136,6 +143,10 @@ pub struct Agent {
     pub window_init: Option<i64>,
     pub tcp_tick: Option<f64>,
     pub max_burst: Option<i64>,
+    /// nam colour of its packets (default: from a palette)
+    pub color: String,
+    /// TCP: write "time cwnd" here every CWND_STEP seconds
+    pub cwnd_file: String,
 }
 
 /// A traffic source on an Agent.
@@ -154,6 +165,19 @@ pub struct App {
     pub shape: f64,
     /// Ping: send at these times, in this order
     pub times: Vec<f64>,
+}
+
+/// A shared LAN segment ($ns newLan): every member node reaches every other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lan {
+    pub nodes: Vec<i64>,
+    pub bandwidth: String,
+    pub delay: String,
+    pub mac: String,
+    pub queue: String,
+    /// where the bus is drawn
+    pub x: f64,
+    pub y: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -191,6 +215,8 @@ pub struct Settings {
     pub radio: Vec<(String, String)>,
     /// AWK code run on the trace after ns2 (GUI only, kept so files round-trip).
     pub awk: String,
+    /// finish opens the cwnd files in xgraph
+    pub run_xgraph: bool,
 }
 
 impl Settings {
@@ -210,6 +236,7 @@ impl Default for Settings {
             agent_trace: true, router_trace: true, mac_trace: false, movement_trace: true,
             radio: Vec::new(),
             awk: String::new(),
+            run_xgraph: false,
         }
     }
 }
@@ -223,6 +250,7 @@ pub struct Scene {
     pub movements: Vec<Movement>,
     pub agents: Vec<Agent>,
     pub apps: Vec<App>,
+    pub lans: Vec<Lan>,
 }
 
 impl Scene {
@@ -246,6 +274,9 @@ impl Scene {
         self.links.retain(|l| l.a != id && l.b != id);
         self.flows.retain(|f| f.src != id && f.dst != id);
         self.movements.retain(|m| m.node != id);
+        for lan in &mut self.lans {
+            lan.nodes.retain(|&n| n != id);
+        }
         let gone: Vec<i64> = self.agents.iter().filter(|a| a.node == id).map(|a| a.id).collect();
         for aid in gone {
             self.remove_agent(aid);
@@ -313,6 +344,7 @@ impl Scene {
                 queue: string(l, "queue", "DropTail")?,
                 duplex: boolean(l, "duplex", true)?,
                 queue_limit: int(l, "queue_limit", None)?,
+                color: string(l, "color", "")?,
             });
         }
         for f in arr(v, "flows")? {
@@ -360,6 +392,8 @@ impl Scene {
                 window_init: int(a, "window_init", None)?,
                 tcp_tick: opt_num(a, "tcp_tick")?,
                 max_burst: int(a, "max_burst", None)?,
+                color: string(a, "color", "")?,
+                cwnd_file: string(a, "cwnd_file", "")?,
             });
         }
         for p in arr(v, "apps")? {
@@ -382,6 +416,23 @@ impl Scene {
                         _ => Err("'times' must be a list of numbers".to_string()),
                     })
                     .collect::<Result<Vec<f64>, String>>()?,
+            });
+        }
+        for x in arr(v, "lans")? {
+            sc.lans.push(Lan {
+                nodes: arr(x, "nodes")?
+                    .iter()
+                    .map(|n| match n {
+                        Value::Num(id) if id.fract() == 0.0 => Ok(*id as i64),
+                        _ => Err("LAN 'nodes' must be a list of node ids".to_string()),
+                    })
+                    .collect::<Result<Vec<i64>, String>>()?,
+                bandwidth: string(x, "bandwidth", "1Mb")?,
+                delay: string(x, "delay", "40ms")?,
+                mac: string(x, "mac", "Mac/802_3")?,
+                queue: string(x, "queue", "Queue/DropTail")?,
+                x: num(x, "x", 0.0)?,
+                y: num(x, "y", 0.0)?,
             });
         }
         Ok(sc)
@@ -414,6 +465,7 @@ impl Scene {
             ("movement_trace".into(), Value::Bool(s.movement_trace)),
             ("radio".into(), Value::Obj(s.radio.iter().map(|(k, v)| (k.clone(), st(v))).collect())),
             ("awk".into(), st(&s.awk)),
+            ("run_xgraph".into(), Value::Bool(s.run_xgraph)),
         ]);
         let opt = |x: Option<i64>| x.map_or(Value::Null, |v| Value::Num(v as f64));
         let optf = |x: Option<f64>| x.map_or(Value::Null, Value::Num);
@@ -428,7 +480,7 @@ impl Scene {
                 ("a".into(), n(x.a as f64)), ("b".into(), n(x.b as f64)),
                 ("bandwidth".into(), st(&x.bandwidth)), ("delay".into(), st(&x.delay)),
                 ("queue".into(), st(&x.queue)), ("duplex".into(), Value::Bool(x.duplex)),
-                ("queue_limit".into(), opt(x.queue_limit)),
+                ("queue_limit".into(), opt(x.queue_limit)), ("color".into(), st(&x.color)),
             ])).collect())),
             ("flows".into(), Value::Arr(self.flows.iter().map(|x| Value::Obj(vec![
                 ("src".into(), n(x.src as f64)), ("dst".into(), n(x.dst as f64)),
@@ -457,6 +509,7 @@ impl Scene {
                 ("packet_size".into(), opt(x.packet_size)), ("window".into(), opt(x.window)),
                 ("max_cwnd".into(), opt(x.max_cwnd)), ("window_init".into(), opt(x.window_init)),
                 ("tcp_tick".into(), optf(x.tcp_tick)), ("max_burst".into(), opt(x.max_burst)),
+                ("color".into(), st(&x.color)), ("cwnd_file".into(), st(&x.cwnd_file)),
             ])).collect())),
             ("apps".into(), Value::Arr(self.apps.iter().map(|x| Value::Obj(vec![
                 ("agent".into(), n(x.agent as f64)), ("type".into(), st(&x.kind)),
@@ -466,6 +519,12 @@ impl Scene {
                 ("burst_time".into(), n(x.burst_time)), ("idle_time".into(), n(x.idle_time)),
                 ("shape".into(), n(x.shape)),
                 ("times".into(), Value::Arr(x.times.iter().map(|t| n(*t)).collect())),
+            ])).collect())),
+            ("lans".into(), Value::Arr(self.lans.iter().map(|x| Value::Obj(vec![
+                ("nodes".into(), Value::Arr(x.nodes.iter().map(|id| n(*id as f64)).collect())),
+                ("bandwidth".into(), st(&x.bandwidth)), ("delay".into(), st(&x.delay)),
+                ("mac".into(), st(&x.mac)), ("queue".into(), st(&x.queue)),
+                ("x".into(), n(x.x)), ("y".into(), n(x.y)),
             ])).collect())),
         ])
     }
@@ -497,6 +556,7 @@ fn settings_from(v: &Value) -> Result<Settings, String> {
         movement_trace: boolean(v, "movement_trace", d.movement_trace)?,
         radio: radio_from(v)?,
         awk: string(v, "awk", "")?,
+        run_xgraph: boolean(v, "run_xgraph", d.run_xgraph)?,
     })
 }
 

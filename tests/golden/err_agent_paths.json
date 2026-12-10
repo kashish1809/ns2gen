@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -46,7 +47,8 @@
       "delay": "10ms",
       "queue": "DropTail",
       "duplex": false,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     }
   ],
   "flows": [],
@@ -62,7 +64,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 1,
@@ -74,7 +78,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 2,
@@ -86,7 +92,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 3,
@@ -98,7 +106,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 4,
@@ -110,7 +120,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 5,
@@ -122,7 +134,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 6,
@@ -134,7 +148,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 7,
@@ -146,8 +162,11 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     }
   ],
-  "apps": []
+  "apps": [],
+  "lans": []
 }

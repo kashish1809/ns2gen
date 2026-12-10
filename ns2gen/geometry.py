@@ -114,3 +114,13 @@ def zoom_offset(vp: Viewport, cx: float, cy: float, new: Viewport) -> Tuple[floa
     canvas pixel (cx, cy) in `vp` at the same pixel after zooming."""
     px, py = new.to_canvas(*vp.to_world(cx, cy))
     return cx - px, cy - py
+
+
+def lan_bus(points: List[Tuple[float, float]], bx: float, by: float, pad: float = 24.0):
+    """The bus of a LAN drawn at (bx, by): (vertical, segment). Horizontal unless the members
+    stand in a column; it reaches pad past the outermost member."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    vertical = bool(points) and (max(xs) - min(xs)) * 2 < (max(ys) - min(ys))
+    if vertical:
+        return True, (bx, min(ys + [by]) - pad, bx, max(ys + [by]) + pad)
+    return False, (min(xs + [bx]) - pad, by, max(xs + [bx]) + pad, by)

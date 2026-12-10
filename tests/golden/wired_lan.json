@@ -1,0 +1,290 @@
+{
+  "format": 1,
+  "settings": {
+    "mode": "wired",
+    "stop_time": 10,
+    "trace_file": "pg3.tr",
+    "nam_file": "pg3.nam",
+    "run_nam": true,
+    "width": 800.0,
+    "height": 600.0,
+    "routing": "AODV",
+    "mac": "Mac/802_11",
+    "prop": "Propagation/TwoRayGround",
+    "ifq": "Queue/DropTail/PriQueue",
+    "ifq_len": 50,
+    "antenna": "Antenna/OmniAntenna",
+    "phy": "Phy/WirelessPhy",
+    "channel": "Channel/WirelessChannel",
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {},
+    "awk": "",
+    "run_xgraph": true
+  },
+  "nodes": [
+    {
+      "id": 0,
+      "x": 100,
+      "y": 400,
+      "label": ""
+    },
+    {
+      "id": 1,
+      "x": 250,
+      "y": 250,
+      "label": ""
+    },
+    {
+      "id": 2,
+      "x": 100,
+      "y": 100,
+      "label": ""
+    },
+    {
+      "id": 3,
+      "x": 400,
+      "y": 250,
+      "label": ""
+    },
+    {
+      "id": 4,
+      "x": 550,
+      "y": 150,
+      "label": ""
+    },
+    {
+      "id": 5,
+      "x": 550,
+      "y": 350,
+      "label": ""
+    }
+  ],
+  "links": [
+    {
+      "a": 0,
+      "b": 1,
+      "bandwidth": "100.0Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": true,
+      "queue_limit": 50,
+      "color": "blue"
+    },
+    {
+      "a": 2,
+      "b": 1,
+      "bandwidth": "100.0Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": true,
+      "queue_limit": 20,
+      "color": "green"
+    },
+    {
+      "a": 1,
+      "b": 3,
+      "bandwidth": "100.0Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": true,
+      "queue_limit": 50,
+      "color": ""
+    },
+    {
+      "a": 3,
+      "b": 4,
+      "bandwidth": "1Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": false,
+      "queue_limit": null,
+      "color": "Red"
+    }
+  ],
+  "flows": [
+    {
+      "src": 0,
+      "dst": 5,
+      "proto": "UDP",
+      "tcp_variant": "TCP",
+      "app": "CBR",
+      "start": 1,
+      "stop": 2,
+      "packet_size": 1000,
+      "rate": "500k",
+      "window": null,
+      "tcp_packet_size": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5
+    }
+  ],
+  "movements": [],
+  "agents": [
+    {
+      "id": 0,
+      "node": 0,
+      "type": "TCP/Reno",
+      "peer": 1,
+      "packet_size": 1500,
+      "window": 8000,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "Yellow",
+      "cwnd_file": "WinFileReno"
+    },
+    {
+      "id": 1,
+      "node": 4,
+      "type": "TCPSink",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
+    },
+    {
+      "id": 3,
+      "node": 2,
+      "type": "TCP/Reno",
+      "peer": 4,
+      "packet_size": 1500,
+      "window": 8000,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": "WinFileNewReno"
+    },
+    {
+      "id": 4,
+      "node": 5,
+      "type": "TCPSink",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
+    },
+    {
+      "id": 5,
+      "node": 2,
+      "type": "TCP",
+      "peer": 6,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": "idle.cw"
+    },
+    {
+      "id": 6,
+      "node": 0,
+      "type": "TCPSink",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
+    }
+  ],
+  "apps": [
+    {
+      "agent": 0,
+      "type": "FTP",
+      "start": 0.1,
+      "stop": 10,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5,
+      "times": []
+    },
+    {
+      "agent": 3,
+      "type": "FTP",
+      "start": 0.1,
+      "stop": 10,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5,
+      "times": []
+    },
+    {
+      "agent": 0,
+      "type": "FTP",
+      "start": 0.05,
+      "stop": 1,
+      "packet_size": 1000,
+      "rate": "500k",
+      "interval": null,
+      "random": false,
+      "burst_time": 0.5,
+      "idle_time": 0.5,
+      "shape": 1.5,
+      "times": []
+    }
+  ],
+  "lans": [
+    {
+      "nodes": [
+        3,
+        4,
+        5
+      ],
+      "bandwidth": "1Mb",
+      "delay": "40ms",
+      "mac": "Mac",
+      "queue": "Queue/DropTail",
+      "x": 500,
+      "y": 250
+    },
+    {
+      "nodes": [
+        0,
+        2
+      ],
+      "bandwidth": "2Mb",
+      "delay": "1ms",
+      "mac": "Mac/802_3",
+      "queue": "Queue/RED",
+      "x": 0.0,
+      "y": 0.0
+    }
+  ]
+}

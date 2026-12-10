@@ -60,7 +60,8 @@ ns2gen scene.json --export out.tcl  # no GUI, scene -> TCL
 ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2 trace
 ```
 
-1. **Add Node**: click canvas. **Add Link**: click two nodes.
+1. **Add Node**: click canvas. **Add Link**: click two nodes. **Add LAN**: click the member
+   nodes, then empty space (drag the bus to move it).
 2. **TCP Flow (FTP)** / **UDP Flow** / **Ping**: click source, then destination.
    Or build traffic by hand: **Add Agent** (TCP, sinks, UDP, Null, Ping), **Connect Agents**,
    **Add Application**. Link options sit above the canvas; double-click or right-click a link
@@ -69,14 +70,17 @@ ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2
 4. **Simulation > Settings**: wired or wireless, stop time, file names, wireless options
    (routing, MAC, propagation...). Wireless nodes get X/Y and optional movements.
 5. **File > Export TCL**, then `ns out.tcl`. Or **Run with ns2** if `ns` is in PATH.
+   A TCP agent can record its cwnd to a file (Properties > cwnd file): after a run
+   ns2gen plots it, like xgraph. **Simulation > Plot cwnd or xgraph files** plots any
+   "x y" files.
 
 Scenes are saved as `.json` (Ctrl+S). Undo/redo: Ctrl+Z / Ctrl+Y.
 
 ## What it generates
 
-- Wired: nodes, duplex/simplex links, queue type and limit, NAM layout hints,
-  TCP (Tahoe/Reno/Newreno/Vegas/Sack1) + FTP, UDP + CBR/Exponential/Pareto, Ping,
-  NAM flow colors.
+- Wired: nodes, duplex/simplex links, queue type and limit, NAM layout hints and link
+  colours, LANs (`newLan`), TCP (Tahoe/Reno/Newreno/Vegas/Sack1) + FTP,
+  UDP + CBR/Exponential/Pareto, Ping, NAM flow colours, cwnd files for xgraph.
 - Wireless: `node-config` with AODV/DSDV/DSR/TORA, 802.11 MAC, node positions,
   `setdest` movements, radio values, trace switches, same flows.
 - Live validation: bad bandwidth/delay, duplicate links, flows with no path,
@@ -93,6 +97,7 @@ ns2gen/trace.py     ns2 trace analysis (pure, tested)
 ns2gen/radio.py     wireless range from radio settings (pure, tested)
 ns2gen/awkrun.py    runs AWK code from the AWK tab on a trace
 ns2gen/gui.py       Tkinter app
+ns2gen/graphwin.py  cwnd plot window (an xgraph stand-in)
 ns2gen/cli.py       entry point
 tests/              pytest
 ```
@@ -114,8 +119,7 @@ GUI is still Python/Tkinter. Next step is an egui front end on top of this core.
 
 ## Not done yet
 
-Mobile/wireless traffic variants beyond TCP/UDP, Telnet/Exponential/Pareto apps,
-LAN nodes, multicast, error models, trace analysis.
+Telnet, multicast, error models, wired-cum-wireless.
 
 Generated scripts were run with ns2 2.35 (Ubuntu 22.04 package) for basic wired and
 wireless scenes. The CI workflow runs all golden scenes through real `ns`.

@@ -1,4 +1,6 @@
 Duplicate agent ids.
+Agent 0: color 'light blue' must be a color name like red.
+Agent 0: cwnd file 'out.tr' is already used.
 Agent 0: TCP cannot connect to Null.
 Agent 0: agent 1 already connects to another agent.
 Agent 1: Null cannot connect to TCP.
@@ -11,9 +13,14 @@ Agent 2: initial window must be >= 1.
 Agent 2: max burst must be >= 1.
 Agent 2: packet size must be 1..65535.
 Agent 2: TCP tick must be > 0.
+Agent 3: only TCP agents have a cwnd to record.
+Agent 3: cwnd file name must use only letters, digits, . _ - /
 Agent 3: connected to unknown agent 77.
+Agent 4: only TCP agents have a cwnd to record.
 Agent 4: connected to an agent on the same node.
 Agent 4: agent 5 is used by more than one agent.
+Agent 5: only TCP agents have a cwnd to record.
+Agent 5: cwnd file 'ping.cw' is already used.
 Agent 6: agent 5 is used by more than one agent.
 Agent -1: id must be >= 0.
 Application 1 (FTP): unknown agent.

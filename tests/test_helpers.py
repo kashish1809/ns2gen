@@ -154,3 +154,43 @@ def test_scene_keeps_awk_code(tmp_path):
     sc.save(str(p))
     assert Scene.load(str(p)).settings.awk == 'END { print "hi" }'
     assert Scene.from_dict({}).settings.awk == ""
+
+
+def test_lans_round_trip_and_follow_node_removal(tmp_path):
+    from ns2gen.model import Agent, Lan, Link, Node, Scene
+    sc = Scene(nodes=[Node(0), Node(1), Node(2)], links=[Link(0, 1, color="red")],
+               lans=[Lan([0, 1, 2], mac="Mac", x=5, y=6)], agents=[Agent(0, 0, "TCP", cwnd_file="cw", color="Red")])
+    p = tmp_path / "s.json"
+    sc.save(str(p))
+    back = Scene.load(str(p))
+    assert back.lans == sc.lans and back.links[0].color == "red"
+    assert (back.agents[0].cwnd_file, back.agents[0].color) == ("cw", "Red")
+    back.remove_node(1)
+    assert back.lans[0].nodes == [0, 2]
+    old = Scene.from_dict({"nodes": [{"id": 0}], "links": [], "agents": [{"id": 0, "node": 0}]})
+    assert old.lans == [] and old.agents[0].cwnd_file == "" and not old.settings.run_xgraph
+
+
+def test_bad_lan_nodes_rejected():
+    import pytest
+    from ns2gen.model import Scene
+    for bad in ("3", [1, "2"], [True]):
+        with pytest.raises(ValueError):
+            Scene.from_dict({"lans": [{"nodes": bad}]})
+
+
+def test_read_xy(tmp_path):
+    from ns2gen.trace import read_xy
+    p = tmp_path / "cw"
+    p.write_text("0.1 1\n\nTitleText: x\n0.30000000000000004 2.5 extra\n")
+    assert read_xy(str(p)) == [(0.1, 1.0), (0.30000000000000004, 2.5)]
+
+
+def test_lan_carries_traffic_between_members():
+    from ns2gen.model import Agent, App, Lan, Link, Node, Scene
+    from ns2gen.tclgen import validate
+    sc = Scene(nodes=[Node(0), Node(1), Node(2)], links=[Link(0, 1)],
+               agents=[Agent(0, 0, "TCP", peer=1), Agent(1, 2, "TCPSink")], apps=[App(0, "FTP", 1, 2)])
+    assert validate(sc) == ["Agent 0: no link path to agent 1."]
+    sc.lans = [Lan([1, 2])]
+    assert validate(sc) == []

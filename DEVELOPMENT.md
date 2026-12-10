@@ -116,6 +116,14 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
 
 - Canvas: wired scenes fit the nodes to the window, link labels run along the links (hidden
   when too short), agents sit in free directions. Full screen (F11) and hide panel (Ctrl+B).
+- `wired_lan` golden scene (two LANs, one `Mac/802_3` with RED, coloured links, three cwnd
+  files) runs in ns2 2.35 with no errors. A plain RED LAN queue crashes ns2 (SIGFPE, no link
+  bandwidth); with the `DelayLink` ns2gen adds it runs and drops early (50 drops against 91
+  for DropTail in the same test).
+- `Mac/802_3` prints "frame is too big" above 1518-byte frames (TCP over 1464, UDP over 1504
+  bytes) and still delivers them: a warning, not a failure.
+- GUI checked from code on a real display: Add LAN tool, LAN properties, bus drag, undo, Run
+  with ns2 and the cwnd graph window (same curves as the PDF's xgraph output).
 
 ## What has NOT been verified
 
@@ -198,7 +206,6 @@ Not done:
    - Telnet application
    - Link failures, error models
    - RED parameters, rtproto choice
-   - LAN nodes
 3. **Rust GUI** (egui), reusing the Rust core. Keep the Python GUI until parity.
 4. **Packaging**: AppImage, AUR, build packages in CI.
 5. **Nice to have**: import `.tcl`, NAM preview,

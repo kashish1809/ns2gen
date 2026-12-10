@@ -8,10 +8,6 @@ $ns color 3 Green
 $ns color 4 Orange
 $ns color 5 Purple
 $ns color 6 Brown
-$ns color 7 Magenta
-$ns color 8 Cyan
-$ns color 9 Blue
-$ns color 10 Red
 
 set tf [open out.tr w]
 $ns trace-all $tf
@@ -44,7 +40,7 @@ $cbqq set limit_ 20
 $cbqc install-queue $cbqq
 $cbql insert $cbqt
 $cbql insert $cbqc
-$cbql bind $cbqc 0 10
+$cbql bind $cbqc 0 6
 set cbql [$ns link $n2 $n1]
 set cbqt [new CBQClass]
 $cbqt setparams none 0 0.98 auto 8 2 0
@@ -55,7 +51,7 @@ $cbqq set limit_ 20
 $cbqc install-queue $cbqq
 $cbql insert $cbqt
 $cbql insert $cbqc
-$cbql bind $cbqc 0 10
+$cbql bind $cbqc 0 6
 
 Agent/Ping instproc recv {from rtt} {
     $self instvar node_
@@ -94,7 +90,7 @@ $ns attach-agent $n2 $agent1
 # Agent 2: UDP on node 0
 set agent2 [new Agent/UDP]
 $agent2 set packetSize_ 2000
-$agent2 set class_ 4
+$agent2 set class_ 3
 $ns attach-agent $n0 $agent2
 
 # Agent 3: Null on node 2
@@ -103,17 +99,17 @@ $ns attach-agent $n2 $agent3
 
 # Agent 4: Ping on node 2
 set agent4 [new Agent/Ping]
-$agent4 set class_ 6
+$agent4 set class_ 4
 $ns attach-agent $n2 $agent4
 
 # Agent 5: Ping on node 0
 set agent5 [new Agent/Ping]
-$agent5 set class_ 7
+$agent5 set class_ 5
 $ns attach-agent $n0 $agent5
 
 # Agent 6: TCP/Vegas on node 1
 set agent6 [new Agent/TCP/Vegas]
-$agent6 set class_ 8
+$agent6 set class_ 6
 $ns attach-agent $n1 $agent6
 
 # Agent 8: TCPSink on node 0

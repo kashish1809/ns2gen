@@ -1,0 +1,137 @@
+{
+  "format": 1,
+  "settings": {
+    "mode": "wired",
+    "stop_time": 5.0,
+    "trace_file": "out.tr",
+    "nam_file": "out.nam",
+    "run_nam": true,
+    "width": 800.0,
+    "height": 600.0,
+    "routing": "AODV",
+    "mac": "Mac/802_11",
+    "prop": "Propagation/TwoRayGround",
+    "ifq": "Queue/DropTail/PriQueue",
+    "ifq_len": 50,
+    "antenna": "Antenna/OmniAntenna",
+    "phy": "Phy/WirelessPhy",
+    "channel": "Channel/WirelessChannel",
+    "ll": "LL",
+    "agent_trace": true,
+    "router_trace": true,
+    "mac_trace": false,
+    "movement_trace": true,
+    "radio": {},
+    "awk": "",
+    "run_xgraph": false
+  },
+  "nodes": [
+    {
+      "id": 0,
+      "x": 1,
+      "y": 1,
+      "label": ""
+    },
+    {
+      "id": 1,
+      "x": 2,
+      "y": 2,
+      "label": ""
+    },
+    {
+      "id": 2,
+      "x": 3,
+      "y": 3,
+      "label": ""
+    },
+    {
+      "id": 3,
+      "x": 4,
+      "y": 4,
+      "label": ""
+    }
+  ],
+  "links": [
+    {
+      "a": 0,
+      "b": 1,
+      "bandwidth": "1Mb",
+      "delay": "10ms",
+      "queue": "DropTail",
+      "duplex": true,
+      "queue_limit": null,
+      "color": "#ff0000"
+    }
+  ],
+  "flows": [],
+  "movements": [],
+  "agents": [
+    {
+      "id": 0,
+      "node": 0,
+      "type": "TCP",
+      "peer": 1,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
+    },
+    {
+      "id": 1,
+      "node": 3,
+      "type": "TCPSink",
+      "peer": null,
+      "packet_size": null,
+      "window": null,
+      "max_cwnd": null,
+      "window_init": null,
+      "tcp_tick": null,
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
+    }
+  ],
+  "apps": [],
+  "lans": [
+    {
+      "nodes": [
+        1,
+        7,
+        1
+      ],
+      "bandwidth": "1Mb",
+      "delay": "40ms",
+      "mac": "Mac/802_3",
+      "queue": "Queue/DropTail",
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "nodes": [
+        2
+      ],
+      "bandwidth": "fast",
+      "delay": "1 ms",
+      "mac": "Mac/802_11",
+      "queue": "Queue/FQ",
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "nodes": [
+        1,
+        2
+      ],
+      "bandwidth": "1Mb",
+      "delay": "40ms",
+      "mac": "Mac/802_3",
+      "queue": "Queue/DropTail",
+      "x": 0.0,
+      "y": 0.0
+    }
+  ]
+}

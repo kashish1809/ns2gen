@@ -187,3 +187,17 @@ def report(a: Analysis) -> str:
 def analyze_file(path: str) -> str:
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         return report(analyze(fh))
+
+
+def read_xy(path: str) -> List[Tuple[float, float]]:
+    """Points of an xgraph-style file: "x y" per line; other lines are skipped."""
+    pts: List[Tuple[float, float]] = []
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    pts.append((float(parts[0]), float(parts[1])))
+                except ValueError:
+                    continue
+    return pts

@@ -22,7 +22,8 @@
     "mac_trace": false,
     "movement_trace": true,
     "radio": {},
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -46,7 +47,8 @@
       "delay": "10ms",
       "queue": "DropTail",
       "duplex": true,
-      "queue_limit": null
+      "queue_limit": null,
+      "color": ""
     }
   ],
   "flows": [],
@@ -62,7 +64,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "light blue",
+      "cwnd_file": "out.tr"
     },
     {
       "id": 1,
@@ -74,7 +78,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 2,
@@ -86,7 +92,9 @@
       "max_cwnd": 0,
       "window_init": 0,
       "tcp_tick": 0,
-      "max_burst": 0
+      "max_burst": 0,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 3,
@@ -98,7 +106,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": "a b"
     },
     {
       "id": 4,
@@ -110,7 +120,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": "ping.cw"
     },
     {
       "id": 5,
@@ -122,7 +134,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": "ping.cw"
     },
     {
       "id": 6,
@@ -134,7 +148,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": 6,
@@ -146,7 +162,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     },
     {
       "id": -1,
@@ -158,7 +176,9 @@
       "max_cwnd": null,
       "window_init": null,
       "tcp_tick": null,
-      "max_burst": null
+      "max_burst": null,
+      "color": "",
+      "cwnd_file": ""
     }
   ],
   "apps": [
@@ -294,5 +314,6 @@
         -1
       ]
     }
-  ]
+  ],
+  "lans": []
 }

@@ -34,7 +34,8 @@
       "dataRate_": "11Mb",
       "basicRate_": "1Mb"
     },
-    "awk": ""
+    "awk": "",
+    "run_xgraph": false
   },
   "nodes": [
     {
@@ -113,5 +114,6 @@
     }
   ],
   "agents": [],
-  "apps": []
+  "apps": [],
+  "lans": []
 }
