@@ -518,4 +518,6 @@ def import_tcl(text: str) -> Import:
     r = _Reader()
     for line in _logical_lines(text):
         r.line(line)
-    return Import(r.build(), r.skipped, r.notes)
+    sc = r.build()
+    sc.source_tcl = text  # exported and run as pasted until the diagram changes
+    return Import(sc, r.skipped, r.notes)

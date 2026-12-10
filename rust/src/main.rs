@@ -72,7 +72,9 @@ fn main() -> ExitCode {
         eprintln!("ns2gen-rs: nothing to do (use --export OUT.tcl or --check)");
         return ExitCode::from(2);
     };
-    match generate(&scene) {
+    // a scene pasted from a script exports that script, word for word (like ns2gen/tclgen.py script())
+    let tcl = if scene.source_tcl.is_empty() { generate(&scene) } else { Ok(scene.source_tcl.clone()) };
+    match tcl {
         Ok(tcl) => match std::fs::write(out, tcl) {
             Ok(()) => {
                 println!("wrote {out}");

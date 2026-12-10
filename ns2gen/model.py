@@ -221,6 +221,12 @@ def _with_members(lans: List["Lan"]) -> List["Lan"]:
     return lans
 
 
+def _text(v, name: str) -> str:
+    if not isinstance(v, str):
+        raise ValueError(f"'{name}' must be text")
+    return v
+
+
 def _radio(d: Dict) -> Dict[str, str]:
     if not isinstance(d, dict) or not all(isinstance(v, str) for v in d.values()):
         raise ValueError("'radio' must map parameter names to text values.")
@@ -237,6 +243,9 @@ class Scene:
     agents: List[Agent] = field(default_factory=list)
     apps: List[App] = field(default_factory=list)
     lans: List[Lan] = field(default_factory=list)
+    # The script this scene was pasted from. While set, it is the scene's TCL, word for word;
+    # the GUI clears it when the diagram changes in a way the TCL depends on (see tcl_key).
+    source_tcl: str = ""
 
     # ---- helpers -------------------------------------------------------
     def node_by_id(self, nid: int) -> Optional[Node]:
@@ -284,6 +293,17 @@ class Scene:
                 return l
         return None
 
+    def tcl_key(self) -> str:
+        """Everything the TCL depends on. Wired positions are only a drawing (and AWK code is
+        not in the TCL), so moving wired nodes keeps a pasted script."""
+        d = self.to_dict()
+        del d["source_tcl"], d["settings"]["awk"]
+        if self.settings.mode == "wired":
+            del d["settings"]["width"], d["settings"]["height"]
+            for item in d["nodes"] + d["lans"]:
+                del item["x"], item["y"]
+        return json.dumps(d, sort_keys=True)
+
     # ---- persistence ---------------------------------------------------
     def to_dict(self) -> Dict:
         return {
@@ -296,6 +316,7 @@ class Scene:
             "agents": [asdict(a) for a in self.agents],
             "apps": [asdict(p) for p in self.apps],
             "lans": [asdict(x) for x in self.lans],
+            "source_tcl": self.source_tcl,
         }
 
     @staticmethod
@@ -316,6 +337,7 @@ class Scene:
             agents=build(Agent, d.get("agents", [])),
             apps=_with_times(build(App, d.get("apps", []))),
             lans=_with_members(build(Lan, d.get("lans", []))),
+            source_tcl=_text(d.get("source_tcl", ""), "source_tcl"),
         )
 
     def save(self, path: str) -> None:

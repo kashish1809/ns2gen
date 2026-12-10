@@ -56,6 +56,8 @@ Always run all three test commands after changing generator code.
 6. **Python integer-versus-float output** goes through `g()` (`f"{v:g}"` semantics). The
    Rust `g()` mirrors it. Do not format numbers any other way in generated TCL.
 7. **GUI edits:** call `self.push()` before mutating the scene and `self.changed()` after.
+   `changed()` drops a pasted script (`Scene.source_tcl`) once `Scene.tcl_key()` differs; an
+   edit path that skips `changed()` must call `check_source()` itself.
 8. Do not claim something works in ns2 unless it was actually run. Say what was and was
    not verified.
 

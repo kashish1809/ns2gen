@@ -6,6 +6,7 @@ import json
 import math
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,7 @@ from .model import (
     AGENT_TYPES, QUEUE_TYPES, RADIO_80211B, RADIO_PARAMS, ROUTING, TCP_VARIANTS, UDP_APPS, App as Application, Flow, Link, Movement, Scene,
     LAN_MACS, LAN_QUEUES, Lan, agent_apps, agent_peers,
 )
-from .tclgen import NAM_COLORS, agent_colors, generate, radio_errors, validate
+from .tclgen import NAM_COLORS, agent_colors, generate, radio_errors, script, validate
 from .graphwin import GraphWindow
 from .radio import ranges
 from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
@@ -213,6 +214,8 @@ class App(tk.Tk):
         e.add_command(label="Delete selection", accelerator="Del", command=self.delete_selection)
         e.add_separator()
         e.add_command(label="Add nodes (chain, grid, random)...", command=self.add_nodes)
+        e.add_separator()
+        e.add_command(label="Use ns2gen's TCL instead of the pasted script", command=self.drop_source)
         m.add_cascade(label="Edit", menu=e)
         v = tk.Menu(m, tearoff=0)
         v.add_checkbutton(label="Show radio range (wireless)", variable=self.show_range, command=self.redraw)
@@ -305,6 +308,7 @@ class App(tk.Tk):
                   lambda e: side.sashpos(0, 170 if tabs.select() == str(self.awk_tab) else 400))
         prev = ttk.Frame(tabs, padding=4)
         tabs.add(prev, text="TCL preview")
+        self.tabs, self.prev_tab = tabs, prev
         self.build_awk_tab(tabs)
         # room for the longest panel (a TCP agent) before the preview
         self.after(200, lambda: side.sashpos(0, 400))
@@ -376,13 +380,34 @@ class App(tk.Tk):
         self.history.push(self.snapshot())
 
     def changed(self):
+        dropped = self.check_source()
         self.dirty = True
         self.update_title()
         self.redraw()
         self.refresh_preview()
         self.sync_props()
+        if dropped:
+            self.status_msg("The diagram changed, so the TCL is ns2gen's now, not the pasted script. "
+                            "Ctrl+Z brings the script back.")
+
+    def check_source(self) -> bool:
+        """Drop the pasted script once the diagram no longer matches it. True when dropped."""
+        sc = self.scene
+        if sc.source_tcl and sc.tcl_key() != self._source_key:
+            sc.source_tcl = ""
+            return True
+        return False
+
+    def drop_source(self):
+        if not self.scene.source_tcl:
+            self.status_msg("This scene has no pasted script: its TCL is already ns2gen's.")
+            return
+        self.push()
+        self.scene.source_tcl = ""
+        self.changed()
 
     def refresh_all(self):
+        self._source_key = self.scene.tcl_key() if self.scene.source_tcl else None
         self.awk_load_text()
         self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0  # new file or settings: fit the topology
         self._fit_pending = True                      # fit once the canvas has its size
@@ -1523,10 +1548,14 @@ class App(tk.Tk):
     def refresh_preview(self):
         sc = self.scene
         errs = validate(sc)
-        if errs:
+        if sc.source_tcl:
+            text = sc.source_tcl  # shown and exported exactly as pasted
+        elif errs:
             text = "# Cannot generate TCL yet. Fix these first:\n" + "\n".join(f"#  - {e}" for e in errs) + "\n"
         else:
             text = generate(sc)
+        if hasattr(self, "tabs"):
+            self.tabs.tab(self.prev_tab, text="TCL (pasted script)" if sc.source_tcl else "TCL preview")
         top = self.preview.yview()[0]
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
@@ -1538,15 +1567,17 @@ class App(tk.Tk):
                    f"{len(sc.flows)} flows")
         if errs:
             summary += f"  |  {len(errs)} problem(s)"
+        if sc.source_tcl:
+            summary += "  |  TCL: the pasted script, unchanged"
         self.status_msg(summary)
 
     def copy_tcl(self):
-        errs = validate(self.scene)
+        errs = [] if self.scene.source_tcl else validate(self.scene)  # a pasted script goes out as it is
         if errs:
             messagebox.showerror("Cannot copy", "\n".join(errs), parent=self)
             return
         self.clipboard_clear()
-        self.clipboard_append(generate(self.scene))
+        self.clipboard_append(script(self.scene))
         self.status_msg("TCL copied to clipboard.")
 
     # ------------------------------------------------------------ settings
@@ -1604,7 +1635,11 @@ class App(tk.Tk):
                 m.x, m.y = round(m.x * rx, 2), round(m.y * ry, 2)
         self.sel = None
         self.dirty = True
+        dropped = self.check_source()
         self.refresh_all()
+        if dropped:
+            self.status_msg("The settings changed, so the TCL is ns2gen's now, not the pasted script. "
+                            "Ctrl+Z brings the script back.")
 
     def edit_radio(self):
         s = self.scene.settings
@@ -1815,7 +1850,7 @@ class App(tk.Tk):
         return self.save()
 
     def export_tcl(self):
-        errs = validate(self.scene)
+        errs = [] if self.scene.source_tcl else validate(self.scene)
         if errs:
             messagebox.showerror("Cannot export", "Fix these first:\n\n" + "\n".join(errs), parent=self)
             return
@@ -1826,7 +1861,7 @@ class App(tk.Tk):
             return
         try:
             with open(p, "w", encoding="utf-8") as fh:
-                fh.write(generate(self.scene))
+                fh.write(script(self.scene))
         except OSError as e:
             messagebox.showerror("Cannot export", str(e), parent=self)
             return
@@ -1838,7 +1873,7 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------- run ns2
     def run_ns(self):
-        errs = validate(self.scene)
+        errs = [] if self.scene.source_tcl else validate(self.scene)
         if errs:
             messagebox.showerror("Cannot run", "Fix these first:\n\n" + "\n".join(errs), parent=self)
             return
@@ -1853,8 +1888,13 @@ class App(tk.Tk):
         tcl = os.path.join(workdir, "scenario.tcl")
         run_scene = copy.deepcopy(self.scene)
         run_scene.settings.run_xgraph = False  # the container has no xgraph: plot here after the run
+        if self.scene.source_tcl:
+            # the pasted script runs as it is, except xgraph: the container has none, ns2gen plots instead
+            text = re.sub(r"(?m)^(\s*)(exec xgraph\b)", r"\1# \2", self.scene.source_tcl)
+        else:
+            text = generate(run_scene)
         with open(tcl, "w", encoding="utf-8") as fh:
-            fh.write(generate(run_scene))
+            fh.write(text)
         colors = agent_colors(self.scene)
         cwnd = [(a.cwnd_file, colors.get(a.id, "")) for a in self.scene.agents if a.cwnd_file]
         for name in [self.scene.settings.trace_file, self.scene.settings.nam_file] + [f for f, _ in cwnd]:

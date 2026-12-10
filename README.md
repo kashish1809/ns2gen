@@ -75,6 +75,9 @@ ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2
    "x y" files.
 6. **File > Paste TCL code**: paste an ns2 script (NSG2, ns2gen or hand-written) and get
    the diagram. Lines it cannot use are listed, and so are options ns2 itself ignores.
+   The pasted script is kept word for word: Copy, Export and Run use it until you change the
+   diagram (moving wired nodes does not count). Ctrl+Z brings it back; Edit > Use ns2gen's
+   TCL switches to generated TCL.
 
 Scenes are saved as `.json` (Ctrl+S). Undo/redo: Ctrl+Z / Ctrl+Y.
 

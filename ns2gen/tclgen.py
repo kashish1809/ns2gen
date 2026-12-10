@@ -309,6 +309,11 @@ def _reachable(adj, src, dst) -> bool:
 # --------------------------------------------------------------------------
 # generation
 # --------------------------------------------------------------------------
+def script(scene: Scene) -> str:
+    """The scene's TCL: the pasted script it came from, word for word, else generate()."""
+    return scene.source_tcl or generate(scene)
+
+
 def generate(scene: Scene) -> str:
     errs = validate(scene)
     if errs:

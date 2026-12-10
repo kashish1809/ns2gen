@@ -199,3 +199,27 @@ def test_semicolons_split_commands():
                    '$ns duplex-link $n0 $n1 1Mb 10ms DropTail; $ns duplex-link-op $n0 $n1 orient up\n')
     assert r.skipped == [] and r.scene.settings.stop_time == 3
     assert r.scene.nodes[0].label == "a" and len(r.scene.links) == 1
+
+
+def test_pasted_script_is_kept_word_for_word(tmp_path):
+    from ns2gen.cli import main
+    from ns2gen.tclgen import script
+    sc = import_tcl(LAN_PROGRAM).scene
+    assert sc.source_tcl == LAN_PROGRAM and script(sc) == LAN_PROGRAM
+    p = tmp_path / "s.json"
+    sc.save(str(p))
+    out = tmp_path / "out.tcl"
+    assert main([str(p), "--export", str(out)]) == 0
+    assert out.read_text() == LAN_PROGRAM
+    # wired positions and AWK code are not in the TCL: the script stays
+    key = sc.tcl_key()
+    sc.nodes[0].x += 50
+    sc.lans[0].y -= 20
+    sc.settings.awk = "END { print 1 }"
+    assert sc.tcl_key() == key
+    # anything the TCL depends on changes the key, and then ns2gen writes its own TCL
+    sc.links[0].bandwidth = "5Mb"
+    assert sc.tcl_key() != key
+    sc.source_tcl = ""
+    assert script(sc) == generate(sc)
+    assert Scene.from_dict({}).source_tcl == ""

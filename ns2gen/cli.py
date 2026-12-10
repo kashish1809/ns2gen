@@ -36,9 +36,9 @@ def main(argv=None) -> int:
         if not args.file:
             p.error("--export needs a scene file")
         from .model import Scene
-        from .tclgen import generate
+        from .tclgen import script
         try:
-            tcl = generate(Scene.load(args.file))
+            tcl = script(Scene.load(args.file))
         except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"ns2gen: {e}", file=sys.stderr)
             return 1

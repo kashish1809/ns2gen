@@ -136,6 +136,11 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
   for DropTail in the same test).
 - `Mac/802_3` prints "frame is too big" above 1518-byte frames (TCP over 1464, UDP over 1504
   bytes) and still delivers them: a warning, not a failure.
+- Pasted scripts are kept (`Scene.source_tcl`): Python and Rust `--export` of the Program 03
+  scene give the PDF script byte for byte, and Run with ns2 on it gives the same trace and
+  cwnd files. Changing anything the TCL depends on (`Scene.tcl_key`) switches to generated
+  TCL; moving wired nodes does not; undo brings the script back. Run comments out
+  `exec xgraph` in the copy it runs, since the container has no xgraph.
 - GUI checked from code on a real display: Add LAN tool, LAN properties, bus drag, undo, Run
   with ns2 and the cwnd graph window (same curves as the PDF's xgraph output).
 

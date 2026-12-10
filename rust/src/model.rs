@@ -251,6 +251,8 @@ pub struct Scene {
     pub agents: Vec<Agent>,
     pub apps: Vec<App>,
     pub lans: Vec<Lan>,
+    /// The script this scene was pasted from; while set it is the scene's TCL, word for word.
+    pub source_tcl: String,
 }
 
 impl Scene {
@@ -418,6 +420,7 @@ impl Scene {
                     .collect::<Result<Vec<f64>, String>>()?,
             });
         }
+        sc.source_tcl = string(v, "source_tcl", "")?;
         for x in arr(v, "lans")? {
             sc.lans.push(Lan {
                 nodes: arr(x, "nodes")?
@@ -526,6 +529,7 @@ impl Scene {
                 ("mac".into(), st(&x.mac)), ("queue".into(), st(&x.queue)),
                 ("x".into(), n(x.x)), ("y".into(), n(x.y)),
             ])).collect())),
+            ("source_tcl".into(), st(&self.source_tcl)),
         ])
     }
 }
