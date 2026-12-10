@@ -114,8 +114,22 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
   With gawk it runs in `--sandbox` mode. Code that comes in an opened file is shown but not run
   until the user edits it or presses Run. The coursework drop counter gave 4, as the original.
 
+- TCL import (File > Paste TCL code / Import TCL file): every golden script imports with nothing
+  skipped, keeps its nodes, links, movements and stop time, and a second round trip changes
+  nothing. Imported-then-regenerated scripts gave the same ns2 traces as the originals for the
+  coursework program and `wireless_apps`; `wired_apps` and `wired_agents` matched apart from flow
+  and packet numbers. Wired layouts come from the orient hints. Lines it does not handle (custom
+  procs, awk calls, routing options) are listed for the user.
 - Canvas: wired scenes fit the nodes to the window, link labels run along the links (hidden
   when too short), agents sit in free directions. Full screen (F11) and hide panel (Ctrl+B).
+- 2026-12-10, coursework Program 03 (two TCP Reno senders into a 3-node LAN, cwnd sampled
+  every 0.1 s for xgraph): pasted into ns2gen and run, it gives a byte-identical trace
+  (27382 lines, 2476 `d` lines) and identical cwnd files; the nam file differs only by the
+  `W -t 10.0` line that `nam-end-wireless` adds. Needed: LANs, link colours, agent colours,
+  cwnd files, `run_xgraph`. The script's LAN options sit on a second line inside `[...]`,
+  so ns2 ignores them and uses plain `Mac`; the importer says so and does the same.
+  Only 81 of the 2476 drops are queue drops; the rest are LAN members discarding frames
+  addressed to another member.
 - `wired_lan` golden scene (two LANs, one `Mac/802_3` with RED, coloured links, three cwnd
   files) runs in ns2 2.35 with no errors. A plain RED LAN queue crashes ns2 (SIGFPE, no link
   bandwidth); with the `DelayLink` ns2gen adds it runs and drops early (50 drops against 91
@@ -178,12 +192,13 @@ Trace analysis (`ns2gen/trace.py`, Python only, not in the Rust port):
 
 Not done:
 - Applications: Telnet.
-- LAN nodes, multicast, wired-cum-wireless (base stations), mixed topologies.
+- LANs in wireless scenes, multicast, wired-cum-wireless (base stations), mixed topologies.
+- The TCL importer and the cwnd plot window are Python only (the Rust port generates LANs
+  and cwnd files).
 - Error models, link failures (`rtmodel`), custom routing protocol choice for wired
   (`rtproto`), per-link queue parameters (RED thresholds).
 - Energy model, node colour/shape.
 - Reading the newer `-t` wireless trace format (`use-newtrace`).
-- Importing an existing `.tcl` file.
 
 ## Known gaps and risks
 
@@ -208,7 +223,7 @@ Not done:
    - RED parameters, rtproto choice
 3. **Rust GUI** (egui), reusing the Rust core. Keep the Python GUI until parity.
 4. **Packaging**: AppImage, AUR, build packages in CI.
-5. **Nice to have**: import `.tcl`, NAM preview,
+5. **Nice to have**: NAM preview,
    example gallery, translated UI.
 
 ## Decisions

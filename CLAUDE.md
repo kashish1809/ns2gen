@@ -20,6 +20,7 @@ ns2gen/history.py    undo/redo over JSON snapshots
 ns2gen/trace.py      trace analysis: packet counts, per-flow stats (Python only)
 ns2gen/radio.py      transmission/carrier-sense range from wireless settings (display only)
 ns2gen/awkrun.py     runs the user's AWK code on a trace (gawk --sandbox when present)
+ns2gen/tclimport.py  ns2 TCL script -> scene (paste code, get a diagram; Python only)
 ns2gen/gui.py        Tkinter app (with graphwin.py, the only files that import tkinter)
 ns2gen/graphwin.py   cwnd / xgraph-style plot window (Python only)
 ns2gen/cli.py        entry point; --export runs without a display
@@ -47,7 +48,7 @@ Always run all three test commands after changing generator code.
 1. **Python is the reference.** Change Python first, regenerate golden files, then port to
    Rust until `cargo test` passes. Output and error text must match byte for byte.
 2. **No new dependencies**, Python or Rust, without asking.
-3. **Keep `model.py`, `tclgen.py`, `geometry.py`, `history.py`, `trace.py`, `radio.py`, `awkrun.py` free of Tkinter imports.**
+3. **Keep `model.py`, `tclgen.py`, `geometry.py`, `history.py`, `trace.py`, `radio.py`, `awkrun.py`, `tclimport.py` free of Tkinter imports.**
 4. **Every validation rule gets a test and a golden `.err` case.** Error strings are part
    of the contract between Python and Rust. Do not reword them casually.
 5. **New model fields need defaults** so old scene files still load. Update both

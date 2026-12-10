@@ -73,6 +73,8 @@ ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2
    A TCP agent can record its cwnd to a file (Properties > cwnd file): after a run
    ns2gen plots it, like xgraph. **Simulation > Plot cwnd or xgraph files** plots any
    "x y" files.
+6. **File > Paste TCL code**: paste an ns2 script (NSG2, ns2gen or hand-written) and get
+   the diagram. Lines it cannot use are listed, and so are options ns2 itself ignores.
 
 Scenes are saved as `.json` (Ctrl+S). Undo/redo: Ctrl+Z / Ctrl+Y.
 
@@ -96,6 +98,7 @@ ns2gen/history.py   undo/redo
 ns2gen/trace.py     ns2 trace analysis (pure, tested)
 ns2gen/radio.py     wireless range from radio settings (pure, tested)
 ns2gen/awkrun.py    runs AWK code from the AWK tab on a trace
+ns2gen/tclimport.py ns2 TCL script to diagram (File > Paste TCL code)
 ns2gen/gui.py       Tkinter app
 ns2gen/graphwin.py  cwnd plot window (an xgraph stand-in)
 ns2gen/cli.py       entry point

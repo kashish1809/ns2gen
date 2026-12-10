@@ -28,6 +28,7 @@ from .tclgen import NAM_COLORS, agent_colors, generate, radio_errors, validate
 from .graphwin import GraphWindow
 from .radio import ranges
 from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
+from .tclimport import import_tcl
 from .trace import analyze_file, read_xy
 
 NODE_R = 15
@@ -195,6 +196,8 @@ class App(tk.Tk):
         f.add_command(label="New wired scenario", command=lambda: self.new("wired"))
         f.add_command(label="New wireless scenario", command=lambda: self.new("wireless"))
         f.add_command(label="New window", command=self.new_window)
+        f.add_command(label="Paste TCL code...", accelerator="Ctrl+Shift+V", command=self.paste_tcl)
+        f.add_command(label="Import TCL file...", command=self.import_tcl_file)
         f.add_command(label="Open...", accelerator="Ctrl+O", command=self.open)
         f.add_command(label="Save", accelerator="Ctrl+S", command=self.save)
         f.add_command(label="Save As...", command=self.save_as)
@@ -341,7 +344,7 @@ class App(tk.Tk):
             ("<Control-n>", self.new), ("<Control-o>", self.open), ("<Control-s>", self.save),
             ("<Control-e>", self.export_tcl), ("<Control-q>", self.quit_app),
             ("<Control-z>", self.undo), ("<Control-y>", self.redo),
-            ("<Control-r>", self.run_ns), ("<Control-comma>", self.edit_settings),
+            ("<Control-r>", self.run_ns), ("<Control-V>", self.paste_tcl), ("<Control-comma>", self.edit_settings),
             ("<Control-equal>", lambda: self.zoom_by(1.25)), ("<Control-plus>", lambda: self.zoom_by(1.25)),
             ("<Control-minus>", lambda: self.zoom_by(0.8)), ("<Control-0>", self.fit_view),
             ("<F11>", self.toggle_fullscreen), ("<Control-b>", self.toggle_panel),
@@ -1678,6 +1681,85 @@ class App(tk.Tk):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")])))
         subprocess.Popen([sys.executable, "-m", "ns2gen"], env=env, start_new_session=True)
+
+    # -------------------------------------------------------- TCL import
+    def paste_tcl(self, initial=""):
+        """Paste an ns2 script, get the diagram. Undo brings back the previous scene."""
+        win = tk.Toplevel(self)
+        win.title("Paste TCL code")
+        win.geometry("760x560")
+        ttk.Label(win, padding=(8, 6), text="Paste an ns2 script (NSG2, ns2gen or hand-written), "
+                                            "then press Make diagram.").pack(anchor="w")
+        bar = ttk.Frame(win, padding=(8, 0, 8, 8))
+        bar.pack(side="bottom", fill="x")
+        report = tk.Text(win, height=7, wrap="word", font="TkFixedFont", background="#f6f6f6", state="disabled")
+        report.pack(side="bottom", fill="x", padx=8)
+        code = tk.Text(win, wrap="none", font="TkFixedFont", undo=True)
+        code.pack(fill="both", expand=True, padx=8, pady=(0, 6))
+        code.insert("1.0", initial)
+        code.focus_set()
+
+        def show(text):
+            report.configure(state="normal")
+            report.delete("1.0", "end")
+            report.insert("1.0", text)
+            report.configure(state="disabled")
+
+        def make():
+            r = import_tcl(code.get("1.0", "end-1c"))
+            if not r.scene.nodes:
+                show("No nodes found. The script needs lines like: set n0 [$ns node]")
+                return
+            self.push()
+            self.scene, self.sel, self.dirty = r.scene, None, True
+            self.refresh_all()
+            errs = validate(self.scene)
+            lines = [f"Made a diagram with {len(r.scene.nodes)} nodes, {len(r.scene.links)} links, "
+                     f"{len(r.scene.agents)} agents, {len(r.scene.apps)} applications. Ctrl+Z undoes it."]
+            if r.scene.lans:
+                n = len(r.scene.lans)
+                lines[0] = lines[0].replace(" links,", f" links, {n} LAN{'s' if n != 1 else ''},")
+            if r.notes:
+                lines.append("\nNotes:")
+                lines += [f"  {x}" for x in r.notes]
+            if r.skipped:
+                lines.append(f"\nLeft out ({len(r.skipped)} lines ns2gen does not handle):")
+                lines += [f"  {x}" for x in r.skipped]
+            if errs:
+                lines.append("\nCheck these in the diagram:")
+                lines += [f"  {e}" for e in errs]
+            show("\n".join(lines))
+
+        def load():
+            p = filedialog.askopenfilename(parent=win, filetypes=[("TCL script", "*.tcl"), ("All files", "*.*")])
+            if p:
+                try:
+                    with open(p, "r", encoding="utf-8", errors="replace") as fh:
+                        text = fh.read()
+                except OSError as e:
+                    show(f"Cannot open the file: {e}")
+                    return
+                code.delete("1.0", "end")
+                code.insert("1.0", text)
+                make()
+
+        ttk.Button(bar, text="Make diagram", command=make).pack(side="left")
+        ttk.Button(bar, text="Load .tcl file...", command=load).pack(side="left", padx=6)
+        ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
+        return win, code, make
+
+    def import_tcl_file(self):
+        p = filedialog.askopenfilename(parent=self, filetypes=[("TCL script", "*.tcl"), ("All files", "*.*")])
+        if not p:
+            return
+        try:
+            with open(p, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError as e:
+            messagebox.showerror("Cannot open", str(e), parent=self)
+            return
+        _win, _code, make = self.paste_tcl(text)
+        make()
 
     def new(self, mode="wired"):
         if not self.confirm_discard():
