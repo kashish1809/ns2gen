@@ -33,7 +33,8 @@
       "RXThresh_": "5.82587e-09",
       "dataRate_": "11Mb",
       "basicRate_": "1Mb"
-    }
+    },
+    "awk": ""
   },
   "nodes": [
     {

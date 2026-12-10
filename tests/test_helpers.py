@@ -133,3 +133,24 @@ def test_viewport_zoom_and_pan():
     after = Viewport(500, 400, 700, 600, zoom=4.0, ox=ox, oy=oy)
     for a, b in zip(after.to_world(250, 180), vp.to_world(250, 180)):
         assert abs(a - b) < 1e-9
+
+
+def test_run_awk_counts_drops(tmp_path):
+    from ns2gen.awkrun import EXAMPLE, awk_command, run_awk
+    if awk_command() is None:
+        return  # no awk on this machine
+    tr = tmp_path / "x.tr"
+    tr.write_text("+ 1 0 1 cbr 500 ------- 2 0.1 1.1 0 7\nd 1 0 1 cbr 500 ------- 2 0.1 1.1 0 7\n"
+                  "d 2 0 1 ping 64 ------- 2 0.1 1.1 0 8\n")
+    assert run_awk(EXAMPLE, str(tr)).strip() == "Number of packets dropped : 2"
+    assert "exit code" in run_awk("{", str(tr))   # syntax errors come back as text
+
+
+def test_scene_keeps_awk_code(tmp_path):
+    from ns2gen.model import Scene
+    sc = Scene()
+    sc.settings.awk = 'END { print "hi" }'
+    p = tmp_path / "s.json"
+    sc.save(str(p))
+    assert Scene.load(str(p)).settings.awk == 'END { print "hi" }'
+    assert Scene.from_dict({}).settings.awk == ""

@@ -26,6 +26,7 @@ from .model import (
 )
 from .tclgen import NAM_COLORS, generate, radio_errors, validate
 from .radio import ranges
+from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
 from .trace import analyze_file
 
 NODE_R = 15
@@ -278,8 +279,14 @@ class App(tk.Tk):
         pw.add(side, weight=2)
         self.props_frame = ttk.LabelFrame(side, text="Properties", padding=4)
         side.add(self.props_frame, weight=1)
-        prev = ttk.LabelFrame(side, text="TCL preview", padding=4)
-        side.add(prev, weight=1)
+        tabs = ttk.Notebook(side)
+        side.add(tabs, weight=1)
+        # the AWK tab needs more height than the TCL preview: move the divider when switching
+        tabs.bind("<<NotebookTabChanged>>",
+                  lambda e: side.sashpos(0, 170 if tabs.select() == str(self.awk_tab) else 400))
+        prev = ttk.Frame(tabs, padding=4)
+        tabs.add(prev, text="TCL preview")
+        self.build_awk_tab(tabs)
         # room for the longest panel (a TCP agent) before the preview
         self.after(200, lambda: side.sashpos(0, 400))
 
@@ -356,6 +363,7 @@ class App(tk.Tk):
         self.sync_props()
 
     def refresh_all(self):
+        self.awk_load_text()
         self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0  # new file or settings: fit the topology
         self.playing = False
         self.preview_t.set(0.0)
@@ -1230,6 +1238,96 @@ class App(tk.Tk):
             row=row, column=0, columnspan=2, sticky="w", padx=4, pady=2)
 
     # ------------------------------------------------------------ preview
+    # ------------------------------------------------------------ AWK tab
+    def build_awk_tab(self, tabs):
+        """AWK code run on the trace file, like `exec awk -f x.awk x.tr` in coursework scripts."""
+        f = ttk.Frame(tabs, padding=4)
+        tabs.add(f, text="AWK")
+        self.awk_tab = f
+        self.awk_trusted = False   # code from an opened file runs only after the user edits or runs it
+        self.last_trace = None
+        bar = ttk.Frame(f)
+        bar.pack(side="top", fill="x", pady=(0, 4))
+        for text, cmd in (("Run on trace", self.awk_run), ("Example", self.awk_example),
+                          ("Load .awk...", self.awk_load), ("Save .awk...", self.awk_save)):
+            ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
+        ttk.Label(f, text="Runs on the trace after each Run with ns2. Output:").pack(side="bottom", anchor="w")
+        self.awk_out = tk.Text(f, width=44, height=4, wrap="word", font="TkFixedFont", state="disabled", background="#f6f6f6")
+        self.awk_out.pack(side="bottom", fill="x")
+        self.awk_text = tk.Text(f, wrap="none", width=44, height=8, font="TkFixedFont", undo=True)
+        self.awk_text.pack(side="top", fill="both", expand=True)
+        self.awk_text.bind("<<Modified>>", self.awk_modified)
+        self.awk_text.bind("<FocusOut>", lambda e: self.awk_commit())
+
+    def awk_modified(self, _e=None):
+        if self.awk_text.edit_modified():
+            self.awk_trusted = True  # typed by the user
+            self.awk_text.edit_modified(False)
+
+    def awk_load_text(self):
+        """Show the scene's AWK code without trusting it."""
+        self.awk_text.delete("1.0", "end")
+        self.awk_text.insert("1.0", self.scene.settings.awk)
+        self.awk_text.edit_modified(False)
+        self.awk_text.edit_reset()
+
+    def awk_commit(self):
+        code = self.awk_text.get("1.0", "end-1c")
+        if code != self.scene.settings.awk:
+            self.push()
+            self.scene.settings.awk = code
+            self.changed()
+
+    def awk_show(self, text):
+        self.awk_out.configure(state="normal")
+        self.awk_out.delete("1.0", "end")
+        self.awk_out.insert("1.0", text)
+        self.awk_out.configure(state="disabled")
+
+    def awk_example(self):
+        self.awk_text.delete("1.0", "end")
+        self.awk_text.insert("1.0", AWK_EXAMPLE)
+        self.awk_commit()
+
+    def awk_load(self):
+        p = filedialog.askopenfilename(parent=self, filetypes=[("AWK script", "*.awk"), ("All files", "*.*")])
+        if not p:
+            return
+        try:
+            with open(p, "r", encoding="utf-8", errors="replace") as fh:
+                code = fh.read()
+        except OSError as e:
+            messagebox.showerror("Cannot open", str(e), parent=self)
+            return
+        self.awk_text.delete("1.0", "end")
+        self.awk_text.insert("1.0", code)
+        self.awk_commit()
+
+    def awk_save(self):
+        self.awk_commit()
+        p = filedialog.asksaveasfilename(parent=self, defaultextension=".awk", filetypes=[("AWK script", "*.awk")])
+        if p:
+            try:
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write(self.scene.settings.awk)
+            except OSError as e:
+                messagebox.showerror("Cannot save", str(e), parent=self)
+
+    def awk_run(self):
+        self.awk_commit()
+        if not self.scene.settings.awk.strip():
+            self.awk_show("Type AWK code above, or press Example.")
+            return
+        self.awk_trusted = True
+        trace = self.last_trace
+        if not trace or not os.path.isfile(trace):
+            trace = filedialog.askopenfilename(parent=self, title="Trace file to run the AWK code on",
+                                               filetypes=[("ns2 trace", "*.tr"), ("All files", "*.*")])
+            if not trace:
+                return
+            self.last_trace = trace
+        self.awk_show(f"{os.path.basename(trace)}:\n{run_awk(self.scene.settings.awk, trace)}")
+
     def refresh_preview(self):
         sc = self.scene
         errs = validate(sc)
@@ -1419,6 +1517,8 @@ class App(tk.Tk):
         self.dirty = False
         self.sel = None
         self.history.clear()
+        self.awk_trusted = False  # AWK code from a file can call system(); run it only on request
+        self.last_trace = None
         self.refresh_all()
 
     def save(self) -> bool:
@@ -1489,6 +1589,9 @@ class App(tk.Tk):
         txt = tk.Text(win, width=90, height=24, font="TkFixedFont")
         txt.pack(fill="both", expand=True)
         txt.insert("end", f"$ ns scenario.tcl   (in {workdir})\n\nrunning...\n")
+        self.awk_commit()
+        awk_code = self.scene.settings.awk if self.awk_trusted else ""
+        awk_untrusted = bool(self.scene.settings.awk.strip()) and not self.awk_trusted
         results = queue.Queue()
 
         def work():
@@ -1501,6 +1604,11 @@ class App(tk.Tk):
                 trace = os.path.join(workdir, self.scene.settings.trace_file)
                 if p.returncode == 0 and os.path.isfile(trace):
                     out += f"\n--- analysis of {self.scene.settings.trace_file}\n{analyze_file(trace)}"
+                    self.last_trace = trace
+                    if awk_code.strip():
+                        out += f"\n--- AWK output\n{run_awk(awk_code, trace)}"
+                    elif awk_untrusted:
+                        out += "\n--- AWK code from the opened file was not run. Press Run on trace in the AWK tab.\n"
                 results.put((p.returncode, out))
             except subprocess.TimeoutExpired:
                 results.put((-1, "Timed out after 300 s."))

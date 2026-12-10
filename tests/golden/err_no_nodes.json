@@ -21,7 +21,8 @@
     "router_trace": true,
     "mac_trace": false,
     "movement_trace": true,
-    "radio": {}
+    "radio": {},
+    "awk": ""
   },
   "nodes": [],
   "links": [],

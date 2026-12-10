@@ -172,6 +172,7 @@ class Settings:
     mac_trace: bool = False
     movement_trace: bool = True
     radio: Dict[str, str] = field(default_factory=dict)  # RADIO_PARAMS name -> value text
+    awk: str = ""                  # AWK code run on the trace after ns2 (GUI only)
 
     def preset(self) -> Dict:
         return {k: v for k, v in asdict(self).items() if k in PRESET_KEYS}

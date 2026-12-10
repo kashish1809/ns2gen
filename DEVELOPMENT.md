@@ -110,6 +110,10 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
   ns2gen: same ping RTTs, same drop count and a line-for-line identical trace as the original
   hand-written script. This needed Ping `packetSize_`, pings from the answering agent, and a
   send-times list on Ping applications.
+- AWK tab: AWK code saved in the scene runs on the trace after Run with ns2, or on request.
+  With gawk it runs in `--sandbox` mode. Code that comes in an opened file is shown but not run
+  until the user edits it or presses Run. The coursework drop counter gave 4, as the original.
+
 
 ## What has NOT been verified
 

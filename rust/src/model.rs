@@ -189,6 +189,8 @@ pub struct Settings {
     pub movement_trace: bool,
     /// RADIO_PARAMS name -> value text, in file order (like a Python dict).
     pub radio: Vec<(String, String)>,
+    /// AWK code run on the trace after ns2 (GUI only, kept so files round-trip).
+    pub awk: String,
 }
 
 impl Settings {
@@ -207,6 +209,7 @@ impl Default for Settings {
             channel: "Channel/WirelessChannel".into(), ll: "LL".into(),
             agent_trace: true, router_trace: true, mac_trace: false, movement_trace: true,
             radio: Vec::new(),
+            awk: String::new(),
         }
     }
 }
@@ -410,6 +413,7 @@ impl Scene {
             ("mac_trace".into(), Value::Bool(s.mac_trace)),
             ("movement_trace".into(), Value::Bool(s.movement_trace)),
             ("radio".into(), Value::Obj(s.radio.iter().map(|(k, v)| (k.clone(), st(v))).collect())),
+            ("awk".into(), st(&s.awk)),
         ]);
         let opt = |x: Option<i64>| x.map_or(Value::Null, |v| Value::Num(v as f64));
         let optf = |x: Option<f64>| x.map_or(Value::Null, Value::Num);
@@ -492,6 +496,7 @@ fn settings_from(v: &Value) -> Result<Settings, String> {
         mac_trace: boolean(v, "mac_trace", d.mac_trace)?,
         movement_trace: boolean(v, "movement_trace", d.movement_trace)?,
         radio: radio_from(v)?,
+        awk: string(v, "awk", "")?,
     })
 }
 
