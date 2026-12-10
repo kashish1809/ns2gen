@@ -141,6 +141,11 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
   cwnd files. Changing anything the TCL depends on (`Scene.tcl_key`) switches to generated
   TCL; moving wired nodes does not; undo brings the script back. Run comments out
   `exec xgraph` in the copy it runs, since the container has no xgraph.
+- New look: grouped tool sidebar, flat ttk styles, light and dark theme (View > Dark mode, kept
+  in `~/.config/ns2gen/prefs.json`), themed canvas, graph window and dialogs. Help window (F1)
+  with 10 searchable pages and an About window (version, Python, Tk, where `ns` is). Checked
+  from code on a real display in both themes, wired and wireless scenes, with no callback
+  errors. Layout at other screen sizes and with other system fonts was not checked.
 - GUI checked from code on a real display: Add LAN tool, LAN properties, bus drag, undo, Run
   with ns2 and the cwnd graph window (same curves as the PDF's xgraph output).
 

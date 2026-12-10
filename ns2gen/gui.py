@@ -31,7 +31,8 @@ from .radio import ranges
 from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
 from .tclimport import import_tcl
 from .trace import analyze_file, read_xy
-from .helpwin import AboutWindow, HelpWindow
+from . import theme
+from .helpwin import AboutWindow, HelpWindow, draw_logo
 from .helptext import ISSUES_URL, PROJECT_URL
 
 NODE_R = 15
@@ -51,6 +52,8 @@ TOOLS = [
     ("app", "Add Application"),
     ("delete", "Delete"),
 ]
+TOOL_GROUPS = [("Select", ["select", "pan"]), ("Build", ["node", "link", "lan"]),
+               ("Traffic", ["tcp", "udp", "ping", "agent", "connect", "app"]), ("Edit", ["delete"])]
 TOOL_HINTS = {
     "select": "Click to select, drag nodes to move. Delete key removes selection.",
     "pan": "Drag to move the view. Mouse wheel zooms; Ctrl+0 fits the topology.",
@@ -102,7 +105,7 @@ class FormDialog(tk.Toplevel):
         btns = ttk.Frame(self, padding=(12, 0, 12, 12))
         btns.pack(fill="x")
         ttk.Button(btns, text="Cancel", command=self.destroy).pack(side="right", padx=4)
-        ttk.Button(btns, text="OK", command=self.ok).pack(side="right")
+        ttk.Button(btns, text="OK", style="Accent.TButton", command=self.ok).pack(side="right")
         self.bind("<Return>", lambda e: self.ok())
         self.bind("<Escape>", lambda e: self.destroy())
         self.wait_visibility()
@@ -141,10 +144,10 @@ class App(tk.Tk):
         super().__init__()
         self.geometry("1280x760")
         self.minsize(900, 560)
-        try:
-            ttk.Style().theme_use("clam")
-        except tk.TclError:
-            pass
+        self.prefs = theme.load_prefs()
+        self.dark = tk.BooleanVar(value=bool(self.prefs.get("dark", False)))
+        self.th = theme.apply(self, self.dark.get())
+        self.title("ns2gen")
         self.font_bold = tkfont.nametofont("TkDefaultFont").copy()
         self.font_bold.configure(weight="bold")
 
@@ -236,6 +239,8 @@ class App(tk.Tk):
         v.add_separator()
         v.add_command(label="Full screen", accelerator="F11", command=self.toggle_fullscreen)
         v.add_command(label="Show or hide side panel", accelerator="Ctrl+B", command=self.toggle_panel)
+        v.add_separator()
+        v.add_checkbutton(label="Dark mode", variable=self.dark, command=self.toggle_dark)
         m.add_cascade(label="View", menu=v)
         s = tk.Menu(m, tearoff=0)
         s.add_command(label="Simulation settings...", accelerator="Ctrl+,", command=self.edit_settings)
@@ -262,32 +267,47 @@ class App(tk.Tk):
         self.config(menu=m)
 
     def _build_ui(self):
-        self.status = ttk.Label(self, anchor="w", padding=(8, 3), relief="sunken")
+        self.status = ttk.Label(self, anchor="w", style="Status.TLabel")
         self.status.pack(side="bottom", fill="x")
+        ttk.Separator(self).pack(side="bottom", fill="x")
 
         root = ttk.Frame(self)
         root.pack(fill="both", expand=True)
 
-        tb = ttk.Frame(root, padding=6)
+        tb = ttk.Frame(root, padding=(8, 10, 8, 10), style="Side.TFrame")
         tb.pack(side="left", fill="y")
-        ttk.Label(tb, text="Tools", font=self.font_bold).pack(anchor="w", pady=(0, 4))
+        ttk.Separator(root, orient="vertical").pack(side="left", fill="y")
+        brand = ttk.Frame(tb, style="Side.TFrame")
+        brand.pack(fill="x", pady=(0, 6))
+        self.logo = tk.Canvas(brand, width=22, height=22, highlightthickness=0, borderwidth=0,
+                              background=self.th["surface"])
+        draw_logo(self.logo, 22)
+        self.logo.pack(side="left", padx=(4, 8))
+        ttk.Label(brand, text="ns2gen", style="Brand.TLabel").pack(side="left")
+        labels = dict(TOOLS)
         self.tool_buttons = {}
-        for key, text in TOOLS:
-            rb = ttk.Radiobutton(tb, text=text, value=key, variable=self.tool,
-                                 command=self.on_tool_change, style="Toolbutton")
-            rb.pack(fill="x", pady=1, ipadx=4, ipady=1)
-            self.tool_buttons[key] = rb
-        ttk.Button(tb, text="Add Nodes...", command=self.add_nodes).pack(fill="x", pady=2)
-        ttk.Separator(tb).pack(fill="x", pady=8)
-        ttk.Button(tb, text="Settings...", command=self.edit_settings).pack(fill="x", pady=2)
-        ttk.Button(tb, text="Export TCL...", command=self.export_tcl).pack(fill="x", pady=2)
-        ttk.Button(tb, text="Run with ns2", command=self.run_ns).pack(fill="x", pady=2)
+        for group, keys in TOOL_GROUPS:
+            ttk.Label(tb, text=group.upper(), style="Section.TLabel").pack(anchor="w", padx=4, pady=(8, 2))
+            for key in keys:
+                rb = ttk.Radiobutton(tb, text=labels[key], value=key, variable=self.tool,
+                                     command=self.on_tool_change, style="Toolbutton", cursor="hand2")
+                rb.pack(fill="x", pady=0)
+                self.tool_buttons[key] = rb
+            if group == "Build":
+                ttk.Button(tb, text="Add Nodes...", style="Side.TButton", command=self.add_nodes).pack(fill="x", pady=(2, 0))
+        actions = ttk.Frame(tb, style="Side.TFrame")
+        actions.pack(side="bottom", fill="x")
+        ttk.Button(actions, text="Settings...", command=self.edit_settings).pack(fill="x", pady=2)
+        ttk.Button(actions, text="Export TCL...", command=self.export_tcl).pack(fill="x", pady=2)
+        ttk.Button(actions, text="Run with ns2", style="Accent.TButton", command=self.run_ns).pack(fill="x", pady=(2, 0))
 
-        top = ttk.Frame(root)
+        top = ttk.Frame(root, padding=(4, 2))
         top.pack(side="top", fill="x")
-        self.panel_btn = ttk.Button(top, text="Hide panel", width=11, command=self.toggle_panel)
+        self.panel_btn = ttk.Button(top, text="Hide panel", width=10, style="Small.TButton", command=self.toggle_panel)
         self.panel_btn.pack(side="right", padx=4)
-        ttk.Button(top, text="Full screen", width=11, command=self.toggle_fullscreen).pack(side="right")
+        ttk.Button(top, text="Full screen", width=0, style="Small.TButton",
+                   command=self.toggle_fullscreen).pack(side="right")
+        ttk.Button(top, text="Help", width=0, style="Small.TButton", command=self.show_help).pack(side="right", padx=(0, 4))
         self.optbar = ttk.Frame(top, padding=(4, 4))
         self.optbar.pack(side="left", fill="x", expand=True)
         pw = ttk.PanedWindow(root, orient="horizontal")
@@ -303,7 +323,7 @@ class App(tk.Tk):
         self.time_scale.pack(side="left", fill="x", expand=True, padx=6)
         self.time_label = ttk.Label(self.timebar, width=14)
         self.time_label.pack(side="left")
-        self.canvas = tk.Canvas(left, bg="white", highlightthickness=0)
+        self.canvas = tk.Canvas(left, bg=self.th["canvas"], highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
 
         side = ttk.PanedWindow(pw, orient="vertical")
@@ -326,8 +346,7 @@ class App(tk.Tk):
         bar = ttk.Frame(prev)
         bar.pack(side="bottom", fill="x", pady=(4, 0))
         ttk.Button(bar, text="Copy TCL", command=self.copy_tcl).pack(side="right")
-        self.preview = tk.Text(prev, wrap="none", width=44, height=14, font="TkFixedFont",
-                               state="disabled", background="#f6f6f6")
+        self.preview = tk.Text(prev, wrap="none", width=44, height=14, font="TkFixedFont", state="disabled")
         ys = ttk.Scrollbar(prev, orient="vertical", command=self.preview.yview)
         xs = ttk.Scrollbar(prev, orient="horizontal", command=self.preview.xview)
         self.preview.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
@@ -462,7 +481,7 @@ class App(tk.Tk):
         for label, key, values in fields:
             ttk.Label(self.optbar, text=label).pack(side="left", padx=(0, 3))
             if values:
-                w = ttk.Combobox(self.optbar, textvariable=self.opt[key], values=values, state="readonly", width=11)
+                w = ttk.Combobox(self.optbar, textvariable=self.opt[key], values=values, state="readonly", width=10)
             else:
                 w = ttk.Entry(self.optbar, textvariable=self.opt[key], width=6)
             w.pack(side="left", padx=(0, 8))
@@ -493,6 +512,7 @@ class App(tk.Tk):
     def redraw(self):
         c = self.canvas
         c.delete("all")
+        th = self.th
         w, h = c.winfo_width(), c.winfo_height()
         sc = self.scene
         s = sc.settings
@@ -503,23 +523,23 @@ class App(tk.Tk):
         step = nice_step(vp.scale)
         if s.mode == "wired":  # wired positions are only a drawing: no edges, grid everywhere
             x0, y0, x1, y1 = 0, 0, c.winfo_width(), c.winfo_height()
-            c.create_rectangle(x0, y0, x1, y1, outline="", fill="#fafafa")
+            c.create_rectangle(x0, y0, x1, y1, outline="", fill=th["canvas"])
             (wx0, wy1), (wx1, wy0) = vp.to_world(x0, y0), vp.to_world(x1, y1)
         else:
             x0, y0 = vp.to_canvas(0, s.height)
             x1, y1 = vp.to_canvas(s.width, 0)
-            c.create_rectangle(x0, y0, x1, y1, outline="#bbbbbb", fill="#fafafa")
+            c.create_rectangle(x0, y0, x1, y1, outline=th["area_border"], fill=th["area"])
             wx0, wy0, wx1, wy1 = 0.0, 0.0, s.width, s.height
         if self.show["grid"].get():
             gx = math.floor(wx0 / step + 1) * step
             while gx < wx1:
                 px, _ = vp.to_canvas(gx, 0)
-                c.create_line(px, y0, px, y1, fill="#eeeeee")
+                c.create_line(px, y0, px, y1, fill=th["grid"])
                 gx += step
             gy = math.floor(wy0 / step + 1) * step
             while gy < wy1:
                 _, py = vp.to_canvas(0, gy)
-                c.create_line(x0, py, x1, py, fill="#eeeeee")
+                c.create_line(x0, py, x1, py, fill=th["grid"])
                 gy += step
         info = f"{s.width:g} x {s.height:g}  (grid {step:g})"
         rng = ranges(s) if s.mode == "wireless" else None
@@ -529,7 +549,7 @@ class App(tk.Tk):
             info += "   range: not shown for this propagation model or radio values"
         if s.mode == "wired":
             info = f"grid {step:g}"
-        c.create_text(x1 - 6, y1 + 12 if s.mode == "wireless" else y1 - 10, anchor="e", fill="#888888", text=info)
+        c.create_text(x1 - 6, y1 + 12 if s.mode == "wireless" else y1 - 10, anchor="e", fill=th["info"], text=info)
 
         self.hit_links = []
         self.hit_flows = []
@@ -547,7 +567,7 @@ class App(tk.Tk):
                 bx, by = pos[l.b]
                 selected = self.sel is not None and self.sel[1] is l
                 c.create_line(ax, ay, bx, by, width=4 if selected else 2,
-                              fill="#1565c0" if selected else self.tk_color(l.color, "#555555"),
+                              fill=th["selected"] if selected else self.tk_color(l.color, th["link"]),
                               arrow=None if l.duplex else "last")
                 if self.show["link_labels"].get():
                     self.draw_link_label(ax, ay, bx, by, f"{l.bandwidth}, {l.delay}")
@@ -558,18 +578,18 @@ class App(tk.Tk):
                 if self.show["cs"].get():
                     rp = rng[1] * vp.scale
                     for cx, cy in pos.values():
-                        c.create_oval(cx - rp, cy - rp, cx + rp, cy + rp, outline="#ef9a9a", dash=(2, 5))
+                        c.create_oval(cx - rp, cy - rp, cx + rp, cy + rp, outline=th["cs"], dash=(2, 5))
             for n in (sc.nodes if self.show["paths"].get() else []):
                 pts = [vp.to_canvas(n.x, n.y)]
                 for m in sorted((m for m in sc.movements if m.node == n.id), key=lambda m: m.time):
                     pts.append(vp.to_canvas(m.x, m.y))
                     mx, my = pts[-1]
-                    c.create_rectangle(mx - 3, my - 3, mx + 3, my + 3, outline="#888888")
-                    c.create_text(mx + 6, my - 8, anchor="w", fill="#888888",
+                    c.create_rectangle(mx - 3, my - 3, mx + 3, my + 3, outline=th["path"])
+                    c.create_text(mx + 6, my - 8, anchor="w", fill=th["path"],
                                   text=f"t={m.time:g}s v={m.speed:g}")
                 if len(pts) > 1:
                     flat = [v for p in pts for v in p]
-                    c.create_line(*flat, dash=(2, 3), fill="#999999", arrow="last")
+                    c.create_line(*flat, dash=(2, 3), fill=th["path"], arrow="last")
 
         counts = {}
         for i, f in enumerate(sc.flows):
@@ -583,7 +603,7 @@ class App(tk.Tk):
             bx, by = pos[f.dst]
             seg = trim_segment(*offset_segment(ax, ay, bx, by, d), NODE_R)
             selected = self.sel is not None and self.sel[1] is f
-            color = NAM_COLORS[i % len(NAM_COLORS)].lower()
+            color = self.th.named(NAM_COLORS[i % len(NAM_COLORS)].lower())
             c.create_line(*seg, dash=(6, 3), width=3 if selected else 2, fill=color, arrow="last")
             if self.show["flow_labels"].get():
                 c.create_text((seg[0] + seg[2]) / 2, (seg[1] + seg[3]) / 2 - 8, fill=color,
@@ -594,24 +614,24 @@ class App(tk.Tk):
         for n in (sc.nodes if self.show["nodes"].get() else []):
             cx, cy = pos[n.id]
             selected = self.sel is not None and self.sel[1] is n
-            fill = "#ffe082" if self.pending == n.id or n.id in self.pending_lan else "#e3f2fd"
+            fill = th["pending"] if self.pending == n.id or n.id in self.pending_lan else th["node"]
             c.create_oval(cx - NODE_R, cy - NODE_R, cx + NODE_R, cy + NODE_R, fill=fill,
-                          outline="#1565c0" if selected else "#333333", width=3 if selected else 1)
-            c.create_text(cx, cy, text=str(n.id), font=self.font_bold)
+                          outline=th["selected"] if selected else th["node_line"], width=3 if selected else 1.5)
+            c.create_text(cx, cy, text=str(n.id), font=self.font_bold, fill=th["node_text"])
             below = [n.label] if n.label else []
             if self.show["coords"].get():
                 wx, wy = self.world_pos(n)
                 below.append(f"({wx:g}, {wy:g})" if not self.previewing() else f"({wx:.1f}, {wy:.1f})")
             if below:
-                c.create_text(cx, cy + NODE_R + 4, anchor="n", text="\n".join(below))
+                c.create_text(cx, cy + NODE_R + 4, anchor="n", text="\n".join(below), fill=th["label"])
 
     def tk_color(self, name: str, default: str) -> str:
-        """name when Tk knows the colour, else default."""
+        """name when Tk knows the colour (lightened on a dark canvas), else default."""
         if not name:
             return default
         try:
             self.winfo_rgb(name)
-            return name
+            return self.th.named(name)
         except tk.TclError:
             return default
 
@@ -623,19 +643,19 @@ class App(tk.Tk):
             bx, by = vp.to_canvas(lan.x, lan.y)
             vertical, seg = lan_bus(members, bx, by)
             selected = self.sel is not None and self.sel[1] is lan
-            col = "#1565c0" if selected else "#555555"
+            col = self.th["selected"] if selected else self.th["link"]
             for px, py in members:
                 c.create_line(px, py, *((bx, py) if vertical else (px, by)), fill=col, width=2)
             c.create_line(*seg, fill=col, width=7 if selected else 5, capstyle="round")
             if self.show["link_labels"].get():
                 c.create_text(*((bx, seg[3] + 8) if vertical else (seg[2] + 8, by)),
-                              anchor="n" if vertical else "w", fill="#444444", font="TkSmallCaptionFont",
+                              anchor="n" if vertical else "w", fill=self.th["label"], font="TkSmallCaptionFont",
                               text=f"LAN {lan.bandwidth}, {lan.delay}")
             self.hit_lans.append((lan, seg))
 
     def draw_agents(self, pos):
         """Agents as boxes around their node, applications as ovals further out."""
-        c, sc = self.canvas, self.scene
+        c, sc, th = self.canvas, self.scene, self.th
         self.hit_agents, self.hit_apps = [], []
         if not self.show["agents"].get():
             return
@@ -650,28 +670,29 @@ class App(tk.Tk):
         colors = agent_colors(sc)
         for a in sc.agents:
             if a.id in at and a.peer in at:
-                color = self.tk_color(colors.get(a.id, "").lower(), "#888888")
+                color = self.tk_color(colors.get(a.id, "").lower(), th["tether"])
                 c.create_line(*trim_segment(*at[a.id][:2], *at[a.peer][:2], 14), fill=color, dash=(4, 2), arrow="last")
         for a in sc.agents:
             if a.id not in at:
                 continue
             x, y, ang = at[a.id]
-            c.create_line(*pos[a.node], x, y, fill="#aaaaaa")
+            c.create_line(*pos[a.node], x, y, fill=th["tether"])
             apps = [p for p in sc.apps if p.agent == a.id] if self.show["apps"].get() else []
             for k, p in enumerate(apps):
                 ax, ay = x + (46 + 40 * k) * math.cos(ang), y + (30 + 24 * k) * math.sin(ang)
-                c.create_line(x, y, ax, ay, fill="#aaaaaa")
+                c.create_line(x, y, ax, ay, fill=th["tether"])
                 self.hit_apps.append((p, ax, ay))
             on = self.sel is not None and self.sel[1] is a
-            c.create_rectangle(x - 21, y - 9, x + 21, y + 9, fill="#ffe082" if self.pending_agent == a.id else "#fff3e0",
-                               outline="#1565c0" if on else "#ef6c00", width=2 if on else 1)
-            c.create_text(x, y, text=AGENT_SHORT.get(a.type, a.type.replace("TCP/", "")), font="TkSmallCaptionFont")
+            c.create_rectangle(x - 21, y - 9, x + 21, y + 9, fill=th["pending"] if self.pending_agent == a.id else th["agent"],
+                               outline=th["selected"] if on else th["agent_line"], width=2 if on else 1)
+            c.create_text(x, y, text=AGENT_SHORT.get(a.type, a.type.replace("TCP/", "")), font="TkSmallCaptionFont",
+                          fill=th["text"])
             self.hit_agents.append((a, x, y))
         for p, x, y in self.hit_apps:
             on = self.sel is not None and self.sel[1] is p
-            c.create_oval(x - 18, y - 9, x + 18, y + 9, fill="#e8f5e9", outline="#1565c0" if on else "#2e7d32",
+            c.create_oval(x - 18, y - 9, x + 18, y + 9, fill=th["app"], outline=th["selected"] if on else th["app_line"],
                           width=2 if on else 1)
-            c.create_text(x, y, text={"Exponential": "Exp"}.get(p.type, p.type), font="TkSmallCaptionFont")
+            c.create_text(x, y, text={"Exponential": "Exp"}.get(p.type, p.type), font="TkSmallCaptionFont", fill=th["text"])
 
     def used_angles(self, pos):
         """Screen directions already taken at each node by links and flows."""
@@ -715,9 +736,9 @@ class App(tk.Tk):
             nx, ny = -nx, -ny
         x, y = (ax + bx) / 2 + 10 * nx, (ay + by) / 2 + 10 * ny
         try:
-            c.create_text(x, y, text=text, fill="#444444", angle=deg, font="TkSmallCaptionFont")
+            c.create_text(x, y, text=text, fill=self.th["label"], angle=deg, font="TkSmallCaptionFont")
         except tk.TclError:  # Tk without rotated text
-            c.create_text(x, y, text=text, fill="#444444", font="TkSmallCaptionFont")
+            c.create_text(x, y, text=text, fill=self.th["label"], font="TkSmallCaptionFont")
 
     # ------------------------------------------------------- zoom and pan
     def toggle_fullscreen(self):
@@ -837,12 +858,12 @@ class App(tk.Tk):
                 for b in nodes[i + 1:]:
                     (ax, ay), (bx, by) = at[a.id], at[b.id]
                     if (ax - bx) ** 2 + (ay - by) ** 2 <= r * r:
-                        c.create_line(*pos[a.id], *pos[b.id], fill="#81c784", width=2)
+                        c.create_line(*pos[a.id], *pos[b.id], fill=self.th["conn"], width=2)
         if self.show_range.get():
             rp = r * vp.scale
             for n in nodes:
                 cx, cy = pos[n.id]
-                c.create_oval(cx - rp, cy - rp, cx + rp, cy + rp, outline="#a5d6a7", dash=(4, 4))
+                c.create_oval(cx - rp, cy - rp, cx + rp, cy + rp, outline=self.th["range"], dash=(4, 4))
 
     def add_nodes(self):
         s = self.scene.settings
@@ -1096,7 +1117,7 @@ class App(tk.Tk):
         if n is None:
             return
         ax, ay = self.vp.to_canvas(n.x, n.y)
-        self.canvas.create_line(ax, ay, e.x, e.y, dash=(3, 3), fill="#888888", tags="rubber")
+        self.canvas.create_line(ax, ay, e.x, e.y, dash=(3, 3), fill=self.th["path"], tags="rubber")
 
     def two_click(self, hit, action):
         if not hit or hit[0] != "node":
@@ -1479,7 +1500,7 @@ class App(tk.Tk):
                           ("Load .awk...", self.awk_load), ("Save .awk...", self.awk_save)):
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
         ttk.Label(f, text="Runs on the trace after each Run with ns2. Output:").pack(side="bottom", anchor="w")
-        self.awk_out = tk.Text(f, width=44, height=4, wrap="word", font="TkFixedFont", state="disabled", background="#f6f6f6")
+        self.awk_out = tk.Text(f, width=44, height=4, wrap="word", font="TkFixedFont", state="disabled")
         self.awk_out.pack(side="bottom", fill="x")
         self.awk_text = tk.Text(f, wrap="none", width=44, height=8, font="TkFixedFont", undo=True)
         self.awk_text.pack(side="top", fill="both", expand=True)
@@ -1737,7 +1758,7 @@ class App(tk.Tk):
                                             "then press Make diagram.").pack(anchor="w")
         bar = ttk.Frame(win, padding=(8, 0, 8, 8))
         bar.pack(side="bottom", fill="x")
-        report = tk.Text(win, height=7, wrap="word", font="TkFixedFont", background="#f6f6f6", state="disabled")
+        report = tk.Text(win, height=7, wrap="word", font="TkFixedFont", state="disabled")
         report.pack(side="bottom", fill="x", padx=8)
         code = tk.Text(win, wrap="none", font="TkFixedFont", undo=True)
         code.pack(fill="both", expand=True, padx=8, pady=(0, 6))
@@ -2022,6 +2043,18 @@ class App(tk.Tk):
         if win is not None and win.winfo_exists():
             win.destroy()  # reopen on the asked page
         self.help_win = HelpWindow(self, topic, TOOLS, TOOL_HINTS)
+
+    def toggle_dark(self):
+        self.prefs["dark"] = self.dark.get()
+        theme.save_prefs(self.prefs)
+        self.th = theme.apply(self, self.dark.get())
+        theme.restyle_tree(self, self.th)
+        self.canvas.configure(background=self.th["canvas"])
+        self.logo.configure(background=self.th["surface"])
+        for w in self.winfo_children():
+            if isinstance(w, GraphWindow):
+                w.recolor()
+        self.redraw()
 
 
 def run(path=None):

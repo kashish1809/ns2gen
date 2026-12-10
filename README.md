@@ -80,7 +80,8 @@ ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2
    TCL switches to generated TCL.
 
 Scenes are saved as `.json` (Ctrl+S). Undo/redo: Ctrl+Z / Ctrl+Y.
-**Help > ns2gen Help** (F1) has a page for each part, searchable.
+**Help > ns2gen Help** (F1) has a page for each part, searchable. **View > Dark mode** switches
+the theme and is remembered.
 
 ## What it generates
 
@@ -105,6 +106,7 @@ ns2gen/awkrun.py    runs AWK code from the AWK tab on a trace
 ns2gen/tclimport.py ns2 TCL script to diagram (File > Paste TCL code)
 ns2gen/gui.py       Tkinter app
 ns2gen/graphwin.py  cwnd plot window (an xgraph stand-in)
+ns2gen/theme.py     light and dark theme for the windows
 ns2gen/helpwin.py   Help and About windows (pages in helptext.py)
 ns2gen/cli.py       entry point
 tests/              pytest
