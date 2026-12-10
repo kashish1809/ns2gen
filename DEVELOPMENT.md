@@ -114,6 +114,8 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
   With gawk it runs in `--sandbox` mode. Code that comes in an opened file is shown but not run
   until the user edits it or presses Run. The coursework drop counter gave 4, as the original.
 
+- Canvas: wired scenes fit the nodes to the window, link labels run along the links (hidden
+  when too short), agents sit in free directions. Full screen (F11) and hide panel (Ctrl+B).
 
 ## What has NOT been verified
 

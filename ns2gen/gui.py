@@ -218,7 +218,10 @@ class App(tk.Tk):
         v.add_separator()
         v.add_command(label="Zoom in", accelerator="Ctrl+=", command=lambda: self.zoom_by(1.25))
         v.add_command(label="Zoom out", accelerator="Ctrl+-", command=lambda: self.zoom_by(0.8))
-        v.add_command(label="Fit topology", accelerator="Ctrl+0", command=self.fit_view)
+        v.add_command(label="Fit to window", accelerator="Ctrl+0", command=self.fit_view)
+        v.add_separator()
+        v.add_command(label="Full screen", accelerator="F11", command=self.toggle_fullscreen)
+        v.add_command(label="Show or hide side panel", accelerator="Ctrl+B", command=self.toggle_panel)
         m.add_cascade(label="View", menu=v)
         s = tk.Menu(m, tearoff=0)
         s.add_command(label="Simulation settings...", accelerator="Ctrl+,", command=self.edit_settings)
@@ -257,8 +260,13 @@ class App(tk.Tk):
         ttk.Button(tb, text="Export TCL...", command=self.export_tcl).pack(fill="x", pady=2)
         ttk.Button(tb, text="Run with ns2", command=self.run_ns).pack(fill="x", pady=2)
 
-        self.optbar = ttk.Frame(root, padding=(4, 4))
-        self.optbar.pack(side="top", fill="x")
+        top = ttk.Frame(root)
+        top.pack(side="top", fill="x")
+        self.panel_btn = ttk.Button(top, text="Hide panel", width=11, command=self.toggle_panel)
+        self.panel_btn.pack(side="right", padx=4)
+        ttk.Button(top, text="Full screen", width=11, command=self.toggle_fullscreen).pack(side="right")
+        self.optbar = ttk.Frame(top, padding=(4, 4))
+        self.optbar.pack(side="left", fill="x", expand=True)
         pw = ttk.PanedWindow(root, orient="horizontal")
         pw.pack(side="left", fill="both", expand=True)
 
@@ -277,6 +285,7 @@ class App(tk.Tk):
 
         side = ttk.PanedWindow(pw, orient="vertical")
         pw.add(side, weight=2)
+        self.pw, self.side = pw, side
         self.props_frame = ttk.LabelFrame(side, text="Properties", padding=4)
         side.add(self.props_frame, weight=1)
         tabs = ttk.Notebook(side)
@@ -328,6 +337,7 @@ class App(tk.Tk):
             ("<Control-r>", self.run_ns), ("<Control-comma>", self.edit_settings),
             ("<Control-equal>", lambda: self.zoom_by(1.25)), ("<Control-plus>", lambda: self.zoom_by(1.25)),
             ("<Control-minus>", lambda: self.zoom_by(0.8)), ("<Control-0>", self.fit_view),
+            ("<F11>", self.toggle_fullscreen), ("<Control-b>", self.toggle_panel),
         ):
             self.bind(seq, lambda e, fn=fn: fn())
 
@@ -365,6 +375,7 @@ class App(tk.Tk):
     def refresh_all(self):
         self.awk_load_text()
         self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0  # new file or settings: fit the topology
+        self._fit_pending = True                      # fit once the canvas has its size
         self.playing = False
         self.preview_t.set(0.0)
         self.update_title()
@@ -437,19 +448,28 @@ class App(tk.Tk):
         w, h = c.winfo_width(), c.winfo_height()
         sc = self.scene
         s = sc.settings
+        if getattr(self, "_fit_pending", False) and c.winfo_width() > 100:
+            self.fit_view()  # calls redraw again with the fitted view
+            return
         self.vp = vp = self.make_viewport(self.zoom, self.ox, self.oy)
-        x0, y0 = vp.to_canvas(0, s.height)
-        x1, y1 = vp.to_canvas(s.width, 0)
-        c.create_rectangle(x0, y0, x1, y1, outline="#bbbbbb", fill="#fafafa")
         step = nice_step(vp.scale)
+        if s.mode == "wired":  # wired positions are only a drawing: no edges, grid everywhere
+            x0, y0, x1, y1 = 0, 0, c.winfo_width(), c.winfo_height()
+            c.create_rectangle(x0, y0, x1, y1, outline="", fill="#fafafa")
+            (wx0, wy1), (wx1, wy0) = vp.to_world(x0, y0), vp.to_world(x1, y1)
+        else:
+            x0, y0 = vp.to_canvas(0, s.height)
+            x1, y1 = vp.to_canvas(s.width, 0)
+            c.create_rectangle(x0, y0, x1, y1, outline="#bbbbbb", fill="#fafafa")
+            wx0, wy0, wx1, wy1 = 0.0, 0.0, s.width, s.height
         if self.show["grid"].get():
-            gx = step
-            while gx < s.width:
+            gx = math.floor(wx0 / step + 1) * step
+            while gx < wx1:
                 px, _ = vp.to_canvas(gx, 0)
                 c.create_line(px, y0, px, y1, fill="#eeeeee")
                 gx += step
-            gy = step
-            while gy < s.height:
+            gy = math.floor(wy0 / step + 1) * step
+            while gy < wy1:
                 _, py = vp.to_canvas(0, gy)
                 c.create_line(x0, py, x1, py, fill="#eeeeee")
                 gy += step
@@ -459,7 +479,9 @@ class App(tk.Tk):
             info += f"   range {rng[0]:.1f} m, carrier sense {rng[1]:.1f} m"
         elif s.mode == "wireless":
             info += "   range: not shown for this propagation model or radio values"
-        c.create_text(x1 - 4, y1 + 12, anchor="e", fill="#888888", text=info)
+        if s.mode == "wired":
+            info = f"grid {step:g}"
+        c.create_text(x1 - 6, y1 + 12 if s.mode == "wireless" else y1 - 10, anchor="e", fill="#888888", text=info)
 
         self.hit_links = []
         self.hit_flows = []
@@ -478,8 +500,7 @@ class App(tk.Tk):
                               fill="#1565c0" if selected else "#555555",
                               arrow=None if l.duplex else "last")
                 if self.show["link_labels"].get():
-                    c.create_text((ax + bx) / 2, (ay + by) / 2 - 10,
-                                  text=f"{l.bandwidth}, {l.delay}", fill="#333333")
+                    self.draw_link_label(ax, ay, bx, by, f"{l.bandwidth}, {l.delay}")
                 self.hit_links.append((l, (ax, ay, bx, by)))
         else:
             if rng:
@@ -540,15 +561,14 @@ class App(tk.Tk):
         self.hit_agents, self.hit_apps = [], []
         if not self.show["agents"].get():
             return
-        at, seen = {}, {}
+        at = {}
+        used = self.used_angles(pos)
         for a in sc.agents:
             if a.node not in pos:
                 continue
-            k = seen.get(a.node, 0)
-            seen[a.node] = k + 1
-            ang = math.radians(-90 + 52 * k)
-            r = 48 + 34 * (k // 7)
-            at[a.id] = (pos[a.node][0] + r * math.cos(ang), pos[a.node][1] + r * math.sin(ang), ang)
+            ang = self.free_angle(used.setdefault(a.node, []))
+            used[a.node].append(ang)
+            at[a.id] = (pos[a.node][0] + 50 * math.cos(ang), pos[a.node][1] + 50 * math.sin(ang), ang)
         for i, a in enumerate(sc.agents):
             if a.id in at and a.peer in at:
                 color = NAM_COLORS[(len(sc.flows) + i) % len(NAM_COLORS)].lower()
@@ -560,7 +580,7 @@ class App(tk.Tk):
             c.create_line(*pos[a.node], x, y, fill="#aaaaaa")
             apps = [p for p in sc.apps if p.agent == a.id] if self.show["apps"].get() else []
             for k, p in enumerate(apps):
-                ax, ay = x + (40 + 34 * k) * math.cos(ang), y + (24 + 20 * k) * math.sin(ang)
+                ax, ay = x + (46 + 40 * k) * math.cos(ang), y + (30 + 24 * k) * math.sin(ang)
                 c.create_line(x, y, ax, ay, fill="#aaaaaa")
                 self.hit_apps.append((p, ax, ay))
             on = self.sel is not None and self.sel[1] is a
@@ -574,7 +594,60 @@ class App(tk.Tk):
                           width=2 if on else 1)
             c.create_text(x, y, text={"Exponential": "Exp"}.get(p.type, p.type), font="TkSmallCaptionFont")
 
+    def used_angles(self, pos):
+        """Screen directions already taken at each node by links and flows."""
+        used = {}
+        pairs = [(l.a, l.b) for l in self.scene.links] if self.scene.settings.mode == "wired" else []
+        pairs += [(f.src, f.dst) for f in self.scene.flows]
+        for a, b in pairs:
+            if a in pos and b in pos and pos[a] != pos[b]:
+                (ax, ay), (bx, by) = pos[a], pos[b]
+                used.setdefault(a, []).append(math.atan2(by - ay, bx - ax))
+                used.setdefault(b, []).append(math.atan2(ay - by, ax - bx))
+        return used
+
+    @staticmethod
+    def free_angle(used):
+        """The direction farthest from every used one; straight up when nothing is used."""
+        def gap(t):
+            return min((abs(math.remainder(t - u, 2 * math.pi)) for u in used), default=math.pi)
+        candidates = [math.radians(-90 + 15 * k) for k in range(24)]
+        return max(candidates, key=lambda t: (round(gap(t), 3), -abs(math.remainder(t + math.pi / 2, 2 * math.pi))))
+
+    def draw_link_label(self, ax, ay, bx, by, text):
+        """Text along the link, just beside it; left out when the link is too short to hold it."""
+        c = self.canvas
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy)
+        if length < 2 * NODE_R + 8 + tkfont.nametofont("TkDefaultFont").measure(text) * 0.85:
+            return
+        deg = -math.degrees(math.atan2(dy, dx))
+        if deg > 90 or deg < -90:  # keep the text upright
+            deg -= 180 if deg > 0 else -180
+        nx, ny = -dy / length, dx / length
+        if ny > 0:
+            nx, ny = -nx, -ny
+        x, y = (ax + bx) / 2 + 10 * nx, (ay + by) / 2 + 10 * ny
+        try:
+            c.create_text(x, y, text=text, fill="#444444", angle=deg, font="TkSmallCaptionFont")
+        except tk.TclError:  # Tk without rotated text
+            c.create_text(x, y, text=text, fill="#444444", font="TkSmallCaptionFont")
+
     # ------------------------------------------------------- zoom and pan
+    def toggle_fullscreen(self):
+        self.attributes("-fullscreen", not self.attributes("-fullscreen"))
+        self.after(150, self.fit_view)
+
+    def toggle_panel(self):
+        """Hide the Properties / TCL / AWK panel to give the canvas the whole width."""
+        if str(self.side) in self.pw.panes():
+            self.pw.forget(self.side)
+            self.panel_btn.configure(text="Show panel")
+        else:
+            self.pw.add(self.side, weight=2)
+            self.panel_btn.configure(text="Hide panel")
+        self.after(150, self.fit_view)
+
     def make_viewport(self, zoom, ox, oy):
         s = self.scene.settings
         return Viewport(s.width, s.height, max(self.canvas.winfo_width(), 100),
@@ -592,7 +665,20 @@ class App(tk.Tk):
         self.redraw()
 
     def fit_view(self):
+        """Wired: fill the canvas with the nodes. Wireless: show the whole topology."""
         self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0
+        nodes = self.scene.nodes
+        w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
+        if self.scene.settings.mode == "wired" and nodes and w > 100 and h > 100:
+            base = self.make_viewport(1.0, 0, 0)
+            xs, ys = [n.x for n in nodes], [n.y for n in nodes]
+            room = 140  # pixels around the nodes for labels, agents and applications
+            bw, bh = max(max(xs) - min(xs), 1.0), max(max(ys) - min(ys), 1.0)
+            self.zoom = max(0.25, min(4.0, (w - 2 * room) / (bw * base.scale), (h - 2 * room) / (bh * base.scale)))
+            vp = self.make_viewport(self.zoom, 0, 0)
+            cx, cy = vp.to_canvas((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2)
+            self.ox, self.oy = w / 2 - cx, h / 2 - cy
+        self._fit_pending = False
         self.redraw()
 
     def pan_start(self, e):
