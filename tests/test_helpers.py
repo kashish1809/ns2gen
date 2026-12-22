@@ -221,3 +221,14 @@ def test_icons_are_png_with_soft_edges():
         assert any(v == 1 for v in cov) and any(0 < v < 1 for v in cov) and any(v == 0 for v in cov)
         raw = zlib.decompress(data[data.index(b"IDAT") + 4:data.index(b"IEND") - 8])
         assert len(raw) == 20 * (1 + 20 * 4) and raw[1:4] == bytes([0x1d, 0x4e, 0xd8])
+
+
+def test_box_grid():
+    from ns2gen.geometry import BoxGrid
+    g = BoxGrid(cell=50)
+    g.add((0, 0, 40, 20))
+    g.add((200, 200, 260, 230))
+    assert g.overlaps((30, 10, 60, 30)) and not g.overlaps((100, 100, 120, 120))
+    assert g.overlaps((41, 0, 50, 10)) and not g.overlaps((41, 0, 50, 10), gap=0)
+    assert g.covered((0, 0, 40, 20), gap=0) == 800
+    assert g.covered((-10, -10, -5, -5), gap=0) == 0

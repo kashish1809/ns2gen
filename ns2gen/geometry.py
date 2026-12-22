@@ -124,3 +124,42 @@ def lan_bus(points: List[Tuple[float, float]], bx: float, by: float, pad: float 
     if vertical:
         return True, (bx, min(ys + [by]) - pad, bx, max(ys + [by]) + pad)
     return False, (min(xs + [bx]) - pad, by, max(xs + [bx]) + pad, by)
+
+
+class BoxGrid:
+    """Boxes (x0, y0, x1, y1) on the canvas, bucketed in square cells so that finding the ones
+    near a new box does not mean looking at all of them. Used to keep labels apart."""
+
+    def __init__(self, cell: float = 64.0):
+        self.cell = cell
+        self.cells = {}
+
+    def _keys(self, box):
+        c = self.cell
+        for gx in range(int(math.floor(box[0] / c)), int(math.floor(box[2] / c)) + 1):
+            for gy in range(int(math.floor(box[1] / c)), int(math.floor(box[3] / c)) + 1):
+                yield gx, gy
+
+    def add(self, box) -> None:
+        if box:
+            for k in self._keys(box):
+                self.cells.setdefault(k, []).append(box)
+
+    def near(self, box, gap: float = 2) -> list:
+        """Stored boxes in the cells box touches. A box in two cells comes twice: fine for
+        telling free from taken and for ranking spots by how much is covered."""
+        grown = (box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap)
+        out = []
+        for k in self._keys(grown):
+            out.extend(self.cells.get(k, ()))
+        return out
+
+    def covered(self, box, gap: float = 2) -> float:
+        """How much of box (grown by gap) the stored boxes cover, in square pixels."""
+        x0, y0, x1, y1 = box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap
+        return sum(max(0, min(x1, b[2]) - max(x0, b[0])) * max(0, min(y1, b[3]) - max(y0, b[1]))
+                   for b in self.near(box, gap))
+
+    def overlaps(self, box, gap: float = 2) -> bool:
+        x0, y0, x1, y1 = box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap
+        return any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in self.near(box, gap))

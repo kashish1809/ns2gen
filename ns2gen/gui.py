@@ -17,7 +17,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
-from .geometry import (PATTERNS, Viewport, dist_point_segment, lan_bus, nice_step, offset_segment, place_nodes,
+from .geometry import (PATTERNS, BoxGrid, Viewport, dist_point_segment, lan_bus, nice_step, offset_segment, place_nodes,
                        position_at, trim_segment, zoom_offset)
 from .history import History
 from .model import (
@@ -623,6 +623,10 @@ class App(tk.Tk):
         pos = {n.id: vp.to_canvas(*self.world_pos(n)) for n in sc.nodes}
 
         self.hit_lans = []
+        # boxes already used on the canvas: agents and labels placed later keep clear of them
+        taken = BoxGrid()
+        for x, y in pos.values():
+            taken.add((x - NODE_R - 3, y - NODE_R - 3, x + NODE_R + 3, y + NODE_R + 3))
         if wired:
             self.draw_lans(pos)
             for l in (sc.links if self.show["links"].get() else []):
@@ -635,7 +639,7 @@ class App(tk.Tk):
                               fill=th["selected"] if selected else self.tk_color(l.color, th["link"]),
                               arrow=None if l.duplex else "last")
                 if self.show["link_labels"].get():
-                    self.draw_link_label(ax, ay, bx, by, f"{l.bandwidth}, {l.delay}")
+                    self.draw_link_label(ax, ay, bx, by, f"{l.bandwidth}, {l.delay}", taken)
                 self.hit_links.append((l, (ax, ay, bx, by)))
         else:
             if rng:
@@ -657,6 +661,7 @@ class App(tk.Tk):
                     c.create_line(*flat, dash=(2, 3), fill=th["path"], arrow="last")
 
         counts = {}
+        flow_labels = []
         for i, f in enumerate(sc.flows):
             if f.src not in pos or f.dst not in pos:
                 continue
@@ -671,11 +676,13 @@ class App(tk.Tk):
             color = self.th.named(NAM_COLORS[i % len(NAM_COLORS)].lower())
             c.create_line(*seg, dash=(6, 3), width=3 if selected else 2, fill=color, arrow="last")
             if self.show["flow_labels"].get():
-                c.create_text((seg[0] + seg[2]) / 2, (seg[1] + seg[3]) / 2 - 8, fill=color,
-                              text="Ping" if f.proto == "Ping" else f"{f.proto}/{f.app}")
+                flow_labels.append((seg, color, "Ping" if f.proto == "Ping" else f"{f.proto}/{f.app}",
+                                    ((ax + bx) / 2, (ay + by) / 2)))
             self.hit_flows.append((f, seg))
 
-        self.draw_agents(pos)
+        self.draw_agents(pos, taken)
+        for seg, color, text, middle in flow_labels:
+            self.place_label(seg, text, color, taken, middle)
         for n in (sc.nodes if self.show["nodes"].get() else []):
             cx, cy = pos[n.id]
             selected = self.sel is not None and self.sel[1] is n
@@ -718,46 +725,114 @@ class App(tk.Tk):
                               text=f"LAN {lan.bandwidth}, {lan.delay}")
             self.hit_lans.append((lan, seg))
 
-    def draw_agents(self, pos):
-        """Agents as boxes around their node, applications as ovals further out."""
+    def place_label(self, seg, text, color, taken, middle=None):
+        """A flow label beside its arrow, at the first spot along it that is free: on the side
+        away from the link it runs beside, else the side towards the top of the screen."""
+        c = self.canvas
+        ax, ay, bx, by = seg
+        length = math.hypot(bx - ax, by - ay) or 1.0
+        nx, ny = -(by - ay) / length, (bx - ax) / length
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        if middle is not None and math.hypot(mx - middle[0], my - middle[1]) > 1:
+            if (mx - middle[0]) * nx + (my - middle[1]) * ny < 0:
+                nx, ny = -nx, -ny
+        elif ny > 0:
+            nx, ny = -nx, -ny
+        item = c.create_text(0, 0, text=text, fill=color)
+        best = None
+        for t in (0.5, 0.38, 0.62, 0.27, 0.73, 0.18):
+            for side, dist in ((1, 10), (-1, 10)):
+                x = ax + (bx - ax) * t + side * dist * nx
+                y = ay + (by - ay) * t + side * dist * ny
+                c.coords(item, x, y)
+                box = c.bbox(item)
+                cover = taken.covered(box)
+                if cover == 0:
+                    taken.add(box)
+                    return
+                if best is None or cover < best[0]:
+                    best = (cover, x, y, box)
+        c.coords(item, best[1], best[2])
+        taken.add(best[3])
+
+    def draw_agents(self, pos, taken=None):
+        """Agents as boxes around their node, applications as ovals further out, kept clear of
+        the nodes, the link labels and each other."""
         c, sc, th = self.canvas, self.scene, self.th
         self.hit_agents, self.hit_apps = [], []
+        self.half_width = {}
+        taken = BoxGrid() if taken is None else taken
         if not self.show["agents"].get():
             return
+        font = tkfont.nametofont("TkSmallCaptionFont")
+
+        def half(text, least):
+            return max(least, font.measure(text) / 2 + 7)
+
         at = {}
         used = self.used_angles(pos)
         for a in sc.agents:
             if a.node not in pos:
                 continue
-            ang = self.free_angle(used.setdefault(a.node, []))
+            text = AGENT_SHORT.get(a.type, a.type.replace("TCP/", ""))
+            hw = half(text, 21)
+            nx, ny = pos[a.node]
+            angles = self.ranked_angles(used.setdefault(a.node, []))
+            spot = None
+            for r in (50, 70, 92):
+                for ang in angles[:8]:
+                    x, y = nx + r * math.cos(ang), ny + r * math.sin(ang)
+                    if not taken.overlaps((x - hw - 2, y - 11, x + hw + 2, y + 11)):
+                        spot = (x, y, ang)
+                        break
+                if spot:
+                    break
+            if spot is None:
+                ang = angles[0]
+                spot = (nx + 50 * math.cos(ang), ny + 50 * math.sin(ang), ang)
+            x, y, ang = spot
             used[a.node].append(ang)
-            at[a.id] = (pos[a.node][0] + 50 * math.cos(ang), pos[a.node][1] + 50 * math.sin(ang), ang)
+            taken.add((x - hw - 2, y - 11, x + hw + 2, y + 11))
+            at[a.id] = (x, y, ang, text, hw)
         colors = agent_colors(sc)
         for a in sc.agents:
             if a.id in at and a.peer in at:
                 color = self.tk_color(colors.get(a.id, "").lower(), th["tether"])
                 c.create_line(*trim_segment(*at[a.id][:2], *at[a.peer][:2], 14), fill=color, dash=(4, 2), arrow="last")
+        apps_at = []
         for a in sc.agents:
             if a.id not in at:
                 continue
-            x, y, ang = at[a.id]
+            x, y, ang, text, hw = at[a.id]
             c.create_line(*pos[a.node], x, y, fill=th["tether"])
             apps = [p for p in sc.apps if p.agent == a.id] if self.show["apps"].get() else []
+            step = 0.0
             for k, p in enumerate(apps):
-                ax, ay = x + (46 + 40 * k) * math.cos(ang), y + (30 + 24 * k) * math.sin(ang)
+                label = {"Exponential": "Exp"}.get(p.type, p.type)
+                phw = half(label, 18)
+                for extra in (0, 20, 40, 60):
+                    d = step + extra
+                    ax, ay = x + (46 + d) * math.cos(ang), y + (30 + 0.6 * d) * math.sin(ang)
+                    box = (ax - phw - 2, ay - 11, ax + phw + 2, ay + 11)
+                    if not taken.overlaps(box):
+                        break
+                step = d + 40
+                taken.add(box)
                 c.create_line(x, y, ax, ay, fill=th["tether"])
-                self.hit_apps.append((p, ax, ay))
+                apps_at.append((p, ax, ay, label, phw))
             on = self.sel is not None and self.sel[1] is a
-            c.create_rectangle(x - 21, y - 9, x + 21, y + 9, fill=th["pending"] if self.pending_agent == a.id else th["agent"],
+            c.create_rectangle(x - hw, y - 9, x + hw, y + 9, fill=th["pending"] if self.pending_agent == a.id else th["agent"],
                                outline=th["selected"] if on else th["agent_line"], width=2 if on else 1)
-            c.create_text(x, y, text=AGENT_SHORT.get(a.type, a.type.replace("TCP/", "")), font="TkSmallCaptionFont",
-                          fill=th["text"])
+            c.create_text(x, y, text=text, font="TkSmallCaptionFont", fill=th["text"])
             self.hit_agents.append((a, x, y))
-        for p, x, y in self.hit_apps:
+            self.half_width[id(a)] = hw
+        for p, x, y, label, phw in apps_at:
             on = self.sel is not None and self.sel[1] is p
-            c.create_oval(x - 18, y - 9, x + 18, y + 9, fill=th["app"], outline=th["selected"] if on else th["app_line"],
+            c.create_oval(x - phw, y - 9, x + phw, y + 9, fill=th["app"], outline=th["selected"] if on else th["app_line"],
                           width=2 if on else 1)
-            c.create_text(x, y, text={"Exponential": "Exp"}.get(p.type, p.type), font="TkSmallCaptionFont", fill=th["text"])
+            c.create_text(x, y, text=label, font="TkSmallCaptionFont", fill=th["text"])
+            self.hit_apps.append((p, x, y))
+            self.half_width[id(p)] = phw
 
     def used_angles(self, pos):
         """Screen directions already taken at each node by links and flows."""
@@ -779,6 +854,14 @@ class App(tk.Tk):
         return used
 
     @staticmethod
+    def ranked_angles(used):
+        """Directions around a node, the freest first (straight up wins ties)."""
+        def gap(t):
+            return min((abs(math.remainder(t - u, 2 * math.pi)) for u in used), default=math.pi)
+        candidates = [math.radians(-90 + 15 * k) for k in range(24)]
+        return sorted(candidates, key=lambda t: (-round(gap(t), 3), abs(math.remainder(t + math.pi / 2, 2 * math.pi))))
+
+    @staticmethod
     def free_angle(used):
         """The direction farthest from every used one; straight up when nothing is used."""
         def gap(t):
@@ -786,24 +869,37 @@ class App(tk.Tk):
         candidates = [math.radians(-90 + 15 * k) for k in range(24)]
         return max(candidates, key=lambda t: (round(gap(t), 3), -abs(math.remainder(t + math.pi / 2, 2 * math.pi))))
 
-    def draw_link_label(self, ax, ay, bx, by, text):
-        """Text along the link, just beside it; left out when the link is too short to hold it."""
+    def draw_link_label(self, ax, ay, bx, by, text, taken=None):
+        """Text on the link, on a small patch of canvas colour turned to the link's angle, so the
+        flows beside the link never cross it. A short link shows only the bandwidth; one too short
+        for that shows nothing."""
         c = self.canvas
         dx, dy = bx - ax, by - ay
         length = math.hypot(dx, dy)
-        if length < 2 * NODE_R + 8 + tkfont.nametofont("TkDefaultFont").measure(text) * 0.85:
+        if length < 1:
             return
+        room = length - 2 * NODE_R - 16
+        font = tkfont.nametofont("TkSmallCaptionFont")
+        if font.measure(text) > room:
+            text = text.split(",")[0]
+            if font.measure(text) > room:
+                return
         deg = -math.degrees(math.atan2(dy, dx))
         if deg > 90 or deg < -90:  # keep the text upright
             deg -= 180 if deg > 0 else -180
-        nx, ny = -dy / length, dx / length
-        if ny > 0:
-            nx, ny = -nx, -ny
-        x, y = (ax + bx) / 2 + 10 * nx, (ay + by) / 2 + 10 * ny
+        x, y = (ax + bx) / 2, (ay + by) / 2
+        ux, uy = dx / length, dy / length
+        hw, hh = font.measure(text) / 2 + 4, font.metrics("linespace") / 2
+        patch = [v for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+                 for v in (x + sx * hw * ux - sy * hh * uy, y + sx * hw * uy + sy * hh * ux)]
+        bg = self.th["canvas"] if self.scene.settings.mode == "wired" else self.th["area"]
+        c.create_polygon(*patch, fill=bg, outline="")
         try:
             c.create_text(x, y, text=text, fill=self.th["label"], angle=deg, font="TkSmallCaptionFont")
         except tk.TclError:  # Tk without rotated text
             c.create_text(x, y, text=text, fill=self.th["label"], font="TkSmallCaptionFont")
+        if taken is not None:
+            taken.add((min(patch[0::2]), min(patch[1::2]), max(patch[0::2]), max(patch[1::2])))
 
     # ------------------------------------------------------- zoom and pan
     def toggle_fullscreen(self):
@@ -845,7 +941,8 @@ class App(tk.Tk):
             base = self.make_viewport(1.0, 0, 0)
             xs = [n.x for n in nodes] + [lan.x for lan in self.scene.lans]
             ys = [n.y for n in nodes] + [lan.y for lan in self.scene.lans]
-            room = 140  # pixels around the nodes for labels, agents and applications
+            # pixels around the nodes: room for agent boxes and applications when there are any
+            room = 140 if self.scene.agents and self.show["agents"].get() else 70
             bw, bh = max(max(xs) - min(xs), 1.0), max(max(ys) - min(ys), 1.0)
             self.zoom = max(0.25, min(4.0, (w - 2 * room) / (bw * base.scale), (h - 2 * room) / (bh * base.scale)))
             vp = self.make_viewport(self.zoom, 0, 0)
@@ -970,9 +1067,10 @@ class App(tk.Tk):
         self.changed()
 
     def hit(self, cx, cy):
+        widths = getattr(self, "half_width", {})
         for kind, items, w in (("app", self.hit_apps, 18), ("agent", self.hit_agents, 21)):
             for obj, x, y in reversed(items):
-                if abs(x - cx) <= w and abs(y - cy) <= 9:
+                if abs(x - cx) <= widths.get(id(obj), w) and abs(y - cy) <= 9:
                     return (kind, obj)
         for n in reversed(self.scene.nodes):
             px, py = self.vp.to_canvas(*self.world_pos(n))

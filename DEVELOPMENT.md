@@ -162,6 +162,9 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
     from mouse, resize, zoom and play events are merged (`request_redraw`).
   - The Properties panel cut off long panels (a TCP agent, a wireless node with movements); it
     scrolls now. Switching to the AWK tab no longer moves the divider.
+  - Agent boxes overlapped each other, flow labels sat on link labels, "Sink/S1" did not fit
+    its box. Link labels now sit on the link, flow labels and agents pick free spots.
+  - Redraw: 5-8 ms for the golden scenes, 18 ms for a 60-node, 40-agent test scene.
 - GUI checked from code on a real display: Add LAN tool, LAN properties, bus drag, undo, Run
   with ns2 and the cwnd graph window (same curves as the PDF's xgraph output).
 
