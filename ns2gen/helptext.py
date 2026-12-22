@@ -45,7 +45,7 @@ ns2gen draws a network and writes the ns2 TCL script for it. Draw on the canvas,
 ## Editing
 - **Select / Move** (the arrow icon) picks an item; its settings appear under Properties. Drag nodes to move them.
 - Double-click or right-click a link for **Setup**, where you can also change the nodes it joins.
-- Every change can be undone with Ctrl+Z.
+- Every change can be undone with Ctrl+Z. Undo keeps your zoom and what you selected.
 - Scenes are saved as `.json` files (Ctrl+S) and open again with Ctrl+O.
 
 ## The two modes

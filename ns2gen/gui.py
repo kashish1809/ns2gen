@@ -187,6 +187,9 @@ class App(tk.Tk):
         self.playing = False
 
         self._menu_watch = None
+        self._redraw_job = None   # one redraw per burst of events (request_redraw)
+        self._details_job = None  # TCL preview and Properties refresh after a drag step
+        self._dragged = False
         self._build_menu()
         self._build_ui()
         self._bind_keys()
@@ -333,7 +336,7 @@ class App(tk.Tk):
         self.play_btn = ttk.Button(self.timebar, text="Play", width=6, command=self.toggle_play)
         self.play_btn.pack(side="left")
         self.time_scale = ttk.Scale(self.timebar, from_=0, to=5, variable=self.preview_t,
-                                    command=lambda _v: self.redraw())
+                                    command=lambda _v: self.request_redraw())
         self.time_scale.pack(side="left", fill="x", expand=True, padx=6)
         self.time_label = ttk.Label(self.timebar, width=14)
         self.time_label.pack(side="left")
@@ -343,19 +346,19 @@ class App(tk.Tk):
         side = ttk.PanedWindow(pw, orient="vertical")
         pw.add(side, weight=2)
         self.pw, self.side = pw, side
-        self.props_frame = ttk.LabelFrame(side, text="Properties", padding=4)
-        side.add(self.props_frame, weight=1)
+        props_box = ttk.LabelFrame(side, text="Properties", padding=(4, 4, 0, 4))
+        side.add(props_box, weight=1)
+        self.props_frame = self.scroll_area(props_box)  # long panels (a TCP agent) scroll
         tabs = ttk.Notebook(side)
         side.add(tabs, weight=1)
-        # the AWK tab needs more height than the TCL preview: move the divider when switching
-        tabs.bind("<<NotebookTabChanged>>",
-                  lambda e: side.sashpos(0, 170 if tabs.select() == str(self.awk_tab) else 400))
         prev = ttk.Frame(tabs, padding=4)
         tabs.add(prev, text="TCL preview")
         self.tabs, self.prev_tab = tabs, prev
         self.build_awk_tab(tabs)
-        # room for the longest panel (a TCP agent) before the preview
-        self.after(200, lambda: side.sashpos(0, 400))
+        # the divider is placed once, when the panel first shows; after that it stays where the
+        # user puts it (switching tabs used to move it)
+        self._sash_placed = False
+        side.bind("<Configure>", self.place_sash, add="+")
 
         bar = ttk.Frame(prev)
         bar.pack(side="bottom", fill="x", pady=(4, 0))
@@ -369,7 +372,7 @@ class App(tk.Tk):
         self.preview.pack(side="left", fill="both", expand=True)
 
         c = self.canvas
-        c.bind("<Configure>", lambda e: self.redraw())
+        c.bind("<Configure>", lambda e: self.request_redraw())
         c.bind("<Button-1>", self.on_press)
         c.bind("<B1-Motion>", self.on_drag)
         c.bind("<ButtonRelease-1>", self.on_release)
@@ -382,9 +385,9 @@ class App(tk.Tk):
         c.bind("<Button-2>", self.pan_start)                       # middle button pans with any tool
         c.bind("<B2-Motion>", self.pan_move)
         c.bind("<ButtonRelease-2>", lambda e: self.pan_end())
-        c.bind("<Button-4>", lambda e: self.zoom_by(1.25, e.x, e.y))  # X11 wheel
-        c.bind("<Button-5>", lambda e: self.zoom_by(0.8, e.x, e.y))
-        c.bind("<MouseWheel>", lambda e: self.zoom_by(1.25 if e.delta > 0 else 0.8, e.x, e.y))
+        c.bind("<Button-4>", lambda e: self.zoom_by(1.15, e.x, e.y))  # X11 wheel: small steps feel smooth
+        c.bind("<Button-5>", lambda e: self.zoom_by(1 / 1.15, e.x, e.y))
+        c.bind("<MouseWheel>", lambda e: self.zoom_by(1.15 if e.delta > 0 else 1 / 1.15, e.x, e.y))
 
     def _bind_keys(self):
         for seq, fn in (
@@ -402,12 +405,46 @@ class App(tk.Tk):
     def snapshot(self) -> str:
         return json.dumps(self.scene.to_dict())
 
+    def pool(self, kind: str) -> list:
+        sc = self.scene
+        return {"node": sc.nodes, "link": sc.links, "lan": sc.lans, "flow": sc.flows,
+                "agent": sc.agents, "app": sc.apps}[kind]
+
+    def sel_key(self):
+        """The selection as (kind, id or index), to find it again in a restored scene."""
+        if not self.sel:
+            return None
+        kind, obj = self.sel
+        if kind in ("node", "agent"):
+            return kind, obj.id
+        pool = self.pool(kind)
+        return next(((kind, i, len(pool)) for i, o in enumerate(pool) if o is obj), None)
+
+    def find_sel(self, key):
+        if key is None:
+            return None
+        kind = key[0]
+        if kind in ("node", "agent"):
+            obj = (self.scene.node_by_id if kind == "node" else self.scene.agent_by_id)(key[1])
+        else:  # lists that kept their length still hold the same item at that index
+            pool = self.pool(kind)
+            obj = pool[key[1]] if len(pool) == key[2] else None
+        return (kind, obj) if obj is not None else None
+
     def restore(self, snap: str):
+        """Undo and redo: new scene, same view, same selection when it still exists."""
+        key = self.sel_key()
+        old = self.scene.settings
         self.scene = Scene.from_dict(json.loads(snap))
-        self.sel = None
+        new = self.scene.settings
+        self.sel = self.find_sel(key)
         self.pending = None
+        self.pending_agent = None
+        self.pending_lan = []
+        self.drag_node = None
         self.dirty = True
-        self.refresh_all()
+        same_area = (old.mode, old.width, old.height) == (new.mode, new.width, new.height)
+        self.refresh_all(keep_view=same_area)
 
     def undo(self):
         snap = self.history.undo(self.snapshot())
@@ -449,13 +486,15 @@ class App(tk.Tk):
         self.scene.source_tcl = ""
         self.changed()
 
-    def refresh_all(self):
+    def refresh_all(self, keep_view: bool = False):
         self._source_key = self.scene.tcl_key() if self.scene.source_tcl else None
-        self.awk_load_text()
-        self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0  # new file or settings: fit the topology
-        self._fit_pending = True                      # fit once the canvas has its size
-        self.playing = False
-        self.preview_t.set(0.0)
+        if not keep_view or self.awk_text.get("1.0", "end-1c") != self.scene.settings.awk:
+            self.awk_load_text()
+        if not keep_view:
+            self.zoom, self.ox, self.oy = 1.0, 0.0, 0.0  # new file or settings: fit the topology
+            self._fit_pending = True                      # fit once the canvas has its size
+            self.playing = False
+            self.preview_t.set(0.0)
         self.update_title()
         self.update_tools()
         self.redraw()
@@ -523,7 +562,19 @@ class App(tk.Tk):
         self.after_idle(self.build_props)
 
     # -------------------------------------------------------------- drawing
+    def request_redraw(self):
+        """Redraw once when Tk is idle: a burst of mouse or resize events gives one redraw."""
+        if self._redraw_job is None:
+            self._redraw_job = self.after_idle(self._idle_redraw)
+
+    def _idle_redraw(self):
+        self._redraw_job = None
+        self.redraw()
+
     def redraw(self):
+        if self._redraw_job is not None:  # drawing now makes a pending idle redraw useless
+            self.after_cancel(self._redraw_job)
+            self._redraw_job = None
         c = self.canvas
         c.delete("all")
         th = self.th
@@ -783,7 +834,7 @@ class App(tk.Tk):
         zoom = min(max(self.zoom * factor, 0.25), 40.0)
         self.ox, self.oy = zoom_offset(self.vp, cx, cy, self.make_viewport(zoom, 0, 0))
         self.zoom = zoom
-        self.redraw()
+        self.request_redraw()
 
     def fit_view(self):
         """Wired: fill the canvas with the nodes. Wireless: show the whole topology."""
@@ -812,7 +863,7 @@ class App(tk.Tk):
         self.ox += e.x - self._pan_from[0]
         self.oy += e.y - self._pan_from[1]
         self._pan_from = (e.x, e.y)
-        self.redraw()
+        self.request_redraw()
 
     def pan_end(self):
         self._pan_from = None
@@ -859,7 +910,7 @@ class App(tk.Tk):
         self.preview_t.set(t)
         if t >= stop:
             self.playing = False
-        self.redraw()
+        self.request_redraw()
         if self.playing:
             self.after(50, self.play_tick)
 
@@ -1115,11 +1166,31 @@ class App(tk.Tk):
             self.history.push(self._drag_snap)
             self._drag_snap = None
         x, y = self.vp.clamp(*self.vp.to_world(e.x, e.y))
-        self.drag_node.x, self.drag_node.y = float(round(x)), float(round(y))
-        self.changed()
+        x, y = float(round(x)), float(round(y))
+        if (self.drag_node.x, self.drag_node.y) == (x, y):
+            return
+        self.drag_node.x, self.drag_node.y = x, y
+        self._dragged = True
+        # while dragging only the drawing follows the mouse; the TCL and Properties catch up
+        # when the mouse rests or is released
+        self.request_redraw()
+        if self._details_job is not None:
+            self.after_cancel(self._details_job)
+        self._details_job = self.after(150, self._drag_details)
+
+    def _drag_details(self):
+        self._details_job = None
+        self.refresh_preview()
+        self.sync_props()
 
     def on_release(self, e):
         self.pan_end()
+        if self._details_job is not None:
+            self.after_cancel(self._details_job)
+            self._details_job = None
+        if self._dragged:
+            self._dragged = False
+            self.changed()
         self.drag_node = None
         self._drag_snap = None
 
@@ -1242,7 +1313,53 @@ class App(tk.Tk):
         for fn in self.prop_refresh:
             fn()
 
+    def place_sash(self, _event=None):
+        h = self.side.winfo_height()
+        if self._sash_placed or h < 200:
+            return
+        self._sash_placed = True
+        self.side.sashpos(0, int(h * 0.55))
+
+    def scroll_area(self, parent) -> ttk.Frame:
+        """A frame that scrolls up and down when its content is taller than the space."""
+        c = tk.Canvas(parent, highlightthickness=0, borderwidth=0, background=self.th["bg"])
+        bar = ttk.Scrollbar(parent, orient="vertical", command=c.yview)
+        inner = ttk.Frame(c)
+        win = c.create_window(0, 0, window=inner, anchor="nw")
+        c.configure(yscrollcommand=bar.set)
+        c.pack(side="left", fill="both", expand=True)
+
+        def resize(_e=None):
+            c.itemconfigure(win, width=c.winfo_width())
+            c.configure(scrollregion=(0, 0, c.winfo_width(), max(inner.winfo_reqheight(), c.winfo_height())))
+            if inner.winfo_reqheight() > c.winfo_height() + 1:
+                if not bar.winfo_ismapped():
+                    bar.pack(side="right", fill="y", before=c)
+            elif bar.winfo_ismapped():
+                bar.pack_forget()
+                c.yview_moveto(0)
+
+        c.bind("<Configure>", resize)
+        inner.bind("<Configure>", resize)
+        self.props_canvas = c
+
+        def wheel(e):
+            try:
+                w = self.winfo_containing(e.x_root, e.y_root)
+            except (KeyError, tk.TclError):  # Tk's own popups (a combobox list) are not Python widgets
+                return
+            while w is not None and w is not c:
+                w = w.master
+            if w is c and bar.winfo_ismapped():
+                step = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
+                c.yview_scroll(step * 2, "units")
+
+        for seq in ("<Button-4>", "<Button-5>", "<MouseWheel>"):
+            self.bind_all(seq, wheel, add="+")
+        return inner
+
     def build_props(self):
+        self.props_canvas.yview_moveto(0)
         for w in self.props_frame.winfo_children():
             w.destroy()
         self.prop_refresh = []
@@ -2119,6 +2236,7 @@ class App(tk.Tk):
             self.tool_buttons[key].configure(image=self.tool_icon_spec(key))
         theme.restyle_tree(self, self.th)
         self.canvas.configure(background=self.th["canvas"])
+        self.props_canvas.configure(background=self.th["bg"])
         self.logo.configure(background=self.th["surface"])
         for w in self.winfo_children():
             if isinstance(w, GraphWindow):

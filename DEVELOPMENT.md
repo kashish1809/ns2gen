@@ -153,6 +153,15 @@ Last updated: 2026-12-08. Version 0.1.1 (pre-release).
   still has the focus and closes the menu if not. Reproduced and checked from code under KDE
   Wayland (menu open, another window takes the focus, menu gone, grab released, menus still
   open and close normally afterwards). Not checked on X11 or GNOME.
+- 2026-12-22, UI fixes from a stress test (random clicks, drags, undo/redo, deletes, typing in
+  Properties, theme and mode switches: 2500 actions over 5 scenes, no errors) and from looking
+  at the screen:
+  - Undo and redo re-fitted the view and dropped the selection; they now keep both.
+  - Dragging ran the whole TCL generation for every mouse move; now only the drawing follows
+    the mouse and the TCL and Properties update when the mouse rests or is released. Redraws
+    from mouse, resize, zoom and play events are merged (`request_redraw`).
+  - The Properties panel cut off long panels (a TCP agent, a wireless node with movements); it
+    scrolls now. Switching to the AWK tab no longer moves the divider.
 - GUI checked from code on a real display: Add LAN tool, LAN properties, bus drag, undo, Run
   with ns2 and the cwnd graph window (same curves as the PDF's xgraph output).
 

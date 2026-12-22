@@ -64,6 +64,7 @@ Always run all three test commands after changing generator code.
    edit path that skips `changed()` must call `check_source()` itself.
 8. **GUI colours come from `self.th`** (ns2gen/theme.py), not hex literals, so light and dark
    mode both work. Scene colour names pass through `th.named()` / `tk_color()`.
+   Redraw with `request_redraw()` from event handlers (one redraw per burst of events).
 9. Do not claim something works in ns2 unless it was actually run. Say what was and was
    not verified.
 
