@@ -5,8 +5,6 @@ look is a change here, not in the drawing code.
 """
 from __future__ import annotations
 
-import json
-import os
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
@@ -66,28 +64,7 @@ class Theme:
         return DARK_NAMED.get(name.lower(), name) if self.dark else name
 
 
-# ------------------------------------------------------------------ preferences
-def prefs_path() -> str:
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    return os.path.join(base, "ns2gen", "prefs.json")
-
-
-def load_prefs() -> dict:
-    try:
-        with open(prefs_path(), encoding="utf-8") as fh:
-            d = json.load(fh)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def save_prefs(prefs: dict) -> None:
-    try:
-        os.makedirs(os.path.dirname(prefs_path()), exist_ok=True)
-        with open(prefs_path(), "w", encoding="utf-8") as fh:
-            json.dump(prefs, fh, indent=1)
-    except OSError:
-        pass  # preferences are a convenience: never stop the app over them
+from .prefs import load_prefs, save_prefs  # noqa: E402,F401  (kept here for older callers)
 
 
 # ------------------------------------------------------------------ styles

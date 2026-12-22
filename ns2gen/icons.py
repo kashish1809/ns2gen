@@ -6,6 +6,7 @@ grid, rendered with 4 x 4 supersampling and written as a PNG that Tk's PhotoImag
 from __future__ import annotations
 
 import base64
+import math
 import struct
 import zlib
 from typing import Callable, Dict, List, Tuple
@@ -50,7 +51,22 @@ def _hand(x: float, y: float) -> bool:
             or any(_near_segment(x, y, a, b, r) for a, b, r in HAND_FINGERS))
 
 
-SHAPES: Dict[str, Callable[[float, float], bool]] = {"pointer": _pointer, "hand": _hand}
+def _sun(x: float, y: float) -> bool:
+    if (x - 12) ** 2 + (y - 12) ** 2 <= 4.6 ** 2:
+        return True
+    for k in range(8):
+        a = k * math.pi / 4
+        c, s = math.cos(a), math.sin(a)
+        if _near_segment(x, y, (12 + 7.6 * c, 12 + 7.6 * s), (12 + 10 * c, 12 + 10 * s), 1.15):
+            return True
+    return False
+
+
+def _moon(x: float, y: float) -> bool:
+    return (x - 12) ** 2 + (y - 12) ** 2 <= 9 ** 2 and (x - 16.5) ** 2 + (y - 8) ** 2 > 7.6 ** 2
+
+
+SHAPES: Dict[str, Callable[[float, float], bool]] = {"pointer": _pointer, "hand": _hand, "sun": _sun, "moon": _moon}
 
 
 def coverage(shape: str, size: int, samples: int = 4) -> List[List[float]]:

@@ -80,8 +80,9 @@ ns2gen --analyze out.tr             # per-flow loss, throughput, delay of an ns2
    TCL switches to generated TCL.
 
 Scenes are saved as `.json` (Ctrl+S). Undo/redo: Ctrl+Z / Ctrl+Y.
-**Help > ns2gen Help** (F1) has a page for each part, searchable. **View > Dark mode** switches
-the theme and is remembered.
+**Help > ns2gen Help** (F1) has a page for each part, searchable. The moon / sun button at the
+top right (Ctrl+Shift+D) switches between light and dark; **View > Theme** can follow the desktop
+(KDE or GNOME), which is the default. The choice is remembered.
 
 ## What it generates
 
@@ -107,6 +108,7 @@ ns2gen/tclimport.py ns2 TCL script to diagram (File > Paste TCL code)
 ns2gen/gui.py       Tkinter app
 ns2gen/graphwin.py  cwnd plot window (an xgraph stand-in)
 ns2gen/theme.py     light and dark theme for the windows
+ns2gen/prefs.py     saved preferences and the desktop's light or dark setting
 ns2gen/helpwin.py   Help and About windows (pages in helptext.py)
 ns2gen/icons.py     tool icons drawn in code, in the theme's colours
 ns2gen/cli.py       entry point

@@ -223,6 +223,40 @@ def test_icons_are_png_with_soft_edges():
         assert len(raw) == 20 * (1 + 20 * 4) and raw[1:4] == bytes([0x1d, 0x4e, 0xd8])
 
 
+def test_theme_choice_and_desktop_dark(tmp_path):
+    from ns2gen import prefs
+    assert prefs.theme_choice({}) == "system"
+    assert prefs.theme_choice({"dark": True}) == "dark" and prefs.theme_choice({"dark": False}) == "light"
+    assert prefs.theme_choice({"theme": "light", "dark": True}) == "light"
+    assert prefs.theme_choice({"theme": "purple"}) == "system"
+    assert prefs.resolve_dark("dark") is True and prefs.resolve_dark("light") is False
+    assert prefs.system_dark({"GTK_THEME": "Adwaita:dark"}) is True
+    assert prefs.system_dark({"GTK_THEME": "Adwaita"}) is False
+    (tmp_path / "kdeglobals").write_text("[General]\nX=1\n[Colors:Window]\nBackgroundNormal=32,35,38\n")
+    assert prefs._kde_dark(str(tmp_path / "kdeglobals")) is True
+    (tmp_path / "kdeglobals").write_text("[Colors:Window]\nBackgroundNormal=239,240,241\n")
+    assert prefs._kde_dark(str(tmp_path / "kdeglobals")) is False
+    assert prefs._kde_dark(str(tmp_path / "missing")) is None
+
+
+def test_prefs_round_trip(tmp_path):
+    import os
+    from ns2gen import prefs
+    old = os.environ.get("XDG_CONFIG_HOME")
+    os.environ["XDG_CONFIG_HOME"] = str(tmp_path)
+    try:
+        assert prefs.load_prefs() == {}
+        prefs.save_prefs({"theme": "dark"})
+        assert prefs.load_prefs() == {"theme": "dark"}
+        (tmp_path / "ns2gen" / "prefs.json").write_text("not json")
+        assert prefs.load_prefs() == {}
+    finally:
+        if old is None:
+            del os.environ["XDG_CONFIG_HOME"]
+        else:
+            os.environ["XDG_CONFIG_HOME"] = old
+
+
 def test_box_grid():
     from ns2gen.geometry import BoxGrid
     g = BoxGrid(cell=50)

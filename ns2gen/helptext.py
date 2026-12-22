@@ -29,6 +29,7 @@ SHORTCUTS = [
     ("Middle drag", "Move the view (or use Hand / Pan)"),
     ("F11", "Full screen"),
     ("Ctrl+B", "Show or hide the side panel"),
+    ("Ctrl+Shift+D", "Switch between light and dark"),
     ("F1", "This help"),
     ("Ctrl+Q", "Quit"),
 ]
@@ -47,6 +48,9 @@ ns2gen draws a network and writes the ns2 TCL script for it. Draw on the canvas,
 - Double-click or right-click a link for **Setup**, where you can also change the nodes it joins.
 - Every change can be undone with Ctrl+Z. Undo keeps your zoom and what you selected.
 - Scenes are saved as `.json` files (Ctrl+S) and open again with Ctrl+O.
+
+## Light and dark
+The moon or sun button at the top right switches between light and dark (Ctrl+Shift+D). **View > Theme** can also follow the desktop: **Same as the desktop** is the default and reads the KDE or GNOME setting when ns2gen gets the focus.
 
 ## The two modes
 **Simulation > Simulation settings** switches between **wired** (links and LANs) and **wireless** (nodes in an area, radio, movements). A new scene can also start in either mode from the File menu.

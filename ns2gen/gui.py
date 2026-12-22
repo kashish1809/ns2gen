@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 import tkinter as tk
 import tkinter.font as tkfont
@@ -31,7 +32,7 @@ from .radio import ranges
 from .awkrun import EXAMPLE as AWK_EXAMPLE, run_awk
 from .tclimport import import_tcl
 from .trace import analyze_file, read_xy
-from . import icons, theme
+from . import icons, prefs, theme
 from .helpwin import AboutWindow, HelpWindow, draw_logo
 from .helptext import ISSUES_URL, PROJECT_URL
 
@@ -144,9 +145,9 @@ class App(tk.Tk):
         super().__init__()
         self.geometry("1280x760")
         self.minsize(900, 560)
-        self.prefs = theme.load_prefs()
-        self.dark = tk.BooleanVar(value=bool(self.prefs.get("dark", False)))
-        self.th = theme.apply(self, self.dark.get())
+        self.prefs = prefs.load_prefs()
+        self.theme_choice = tk.StringVar(value=prefs.theme_choice(self.prefs))  # system, light or dark
+        self.th = theme.apply(self, prefs.resolve_dark(self.theme_choice.get()))
         self.title("ns2gen")
         self.font_bold = tkfont.nametofont("TkDefaultFont").copy()
         self.font_bold.configure(weight="bold")
@@ -195,6 +196,8 @@ class App(tk.Tk):
         self._bind_keys()
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
         self.bind_class("Menu", "<Map>", self.watch_menus, add="+")
+        self._theme_checked = 0.0
+        self.bind("<FocusIn>", self.check_system_theme, add="+")
         if path:
             self.open_path(path)
         self.refresh_all()
@@ -245,7 +248,11 @@ class App(tk.Tk):
         v.add_command(label="Full screen", accelerator="F11", command=self.toggle_fullscreen)
         v.add_command(label="Show or hide side panel", accelerator="Ctrl+B", command=self.toggle_panel)
         v.add_separator()
-        v.add_checkbutton(label="Dark mode", variable=self.dark, command=self.toggle_dark)
+        tm = tk.Menu(v, tearoff=0)
+        for value, label in (("system", "Same as the desktop"), ("light", "Light"), ("dark", "Dark")):
+            tm.add_radiobutton(label=label, value=value, variable=self.theme_choice, command=self.apply_theme)
+        v.add_cascade(label="Theme", menu=tm)
+        v.add_command(label="Switch light / dark", accelerator="Ctrl+Shift+D", command=self.toggle_dark)
         m.add_cascade(label="View", menu=v)
         s = tk.Menu(m, tearoff=0)
         s.add_command(label="Simulation settings...", accelerator="Ctrl+,", command=self.edit_settings)
@@ -325,6 +332,10 @@ class App(tk.Tk):
         ttk.Button(top, text="Full screen", width=0, style="Small.TButton",
                    command=self.toggle_fullscreen).pack(side="right")
         ttk.Button(top, text="Help", width=0, style="Small.TButton", command=self.show_help).pack(side="right", padx=(0, 4))
+        self.theme_btn = ttk.Button(top, width=0, style="Small.TButton", command=self.toggle_dark, cursor="hand2")
+        self.theme_btn.pack(side="right", padx=(0, 4))
+        theme.Tooltip(self.theme_btn, "Switch light / dark (Ctrl+Shift+D)\nView > Theme can follow the desktop")
+        self.set_theme_button()
         self.optbar = ttk.Frame(top, padding=(4, 4))
         self.optbar.pack(side="left", fill="x", expand=True)
         pw = ttk.PanedWindow(root, orient="horizontal")
@@ -398,6 +409,7 @@ class App(tk.Tk):
             ("<Control-equal>", lambda: self.zoom_by(1.25)), ("<Control-plus>", lambda: self.zoom_by(1.25)),
             ("<Control-minus>", lambda: self.zoom_by(0.8)), ("<Control-0>", self.fit_view),
             ("<F11>", self.toggle_fullscreen), ("<Control-b>", self.toggle_panel), ("<F1>", self.show_help),
+            ("<Control-D>", self.toggle_dark),
         ):
             self.bind(seq, lambda e, fn=fn: fn())
 
@@ -2326,9 +2338,35 @@ class App(tk.Tk):
         return (plain, "selected", picked)
 
     def toggle_dark(self):
-        self.prefs["dark"] = self.dark.get()
-        theme.save_prefs(self.prefs)
-        self.th = theme.apply(self, self.dark.get())
+        """The top bar button: pick the other of light and dark, whatever the desktop uses."""
+        self.theme_choice.set("light" if self.th.dark else "dark")
+        self.apply_theme()
+
+    def set_theme_button(self):
+        """A moon in light mode (click for dark), a sun in dark mode."""
+        self.theme_btn_img = tk.PhotoImage(master=self, data=icons.png_base64(
+            "sun" if self.th.dark else "moon", 16, self.th["text"]))
+        self.theme_btn.configure(image=self.theme_btn_img)
+
+    def check_system_theme(self, _event=None):
+        """With the theme set to follow the desktop, pick up a change when the window gets focus."""
+        now = time.monotonic()
+        if self.theme_choice.get() != "system" or now - self._theme_checked < 3:
+            return
+        self._theme_checked = now
+        if prefs.system_dark() != self.th.dark:
+            self.apply_theme(save=False)
+
+    def apply_theme(self, save: bool = True):
+        if save:
+            self.prefs["theme"] = self.theme_choice.get()
+            self.prefs.pop("dark", None)
+            prefs.save_prefs(self.prefs)
+        dark = prefs.resolve_dark(self.theme_choice.get())
+        if dark == self.th.dark:
+            return
+        self.th = theme.apply(self, dark)
+        self.set_theme_button()
         self.make_tool_icons()
         for key in self.TOOL_ICONS:
             self.tool_buttons[key].configure(image=self.tool_icon_spec(key))
